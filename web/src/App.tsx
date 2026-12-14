@@ -1,13 +1,32 @@
+import { Grid3x3, Maximize2, Ruler, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, subscribe, type Job, type Settings } from './api';
+import { api, formatSize, subscribe, type Job, type Settings } from './api';
 import { Editor } from './components/Editor';
+import { ICON } from './components/icons';
 import { JobDetail } from './components/JobDetail';
 import { JobList } from './components/JobList';
-import type { ZoomMode } from './components/LabelView';
+import { LabelView, type ZoomMode } from './components/LabelView';
 import { SettingsForm } from './components/SettingsForm';
 
 const CSS_PX_PER_MM = 96 / 25.4;
 const CALIBRATION_KEY = 'impressora.calibracao';
+/** Cartão de crédito ISO/IEC 7810 ID-1: a régua que todo mundo tem na carteira. */
+const CARD_MM = { w: 85.6, h: 53.98, r: 3.18 };
+
+const ZOOMS = [
+  ['fit', 'Ajustar', Maximize2],
+  ['real', 'Tamanho real', Ruler],
+  ['pixels', '1 ponto = 1 pixel', Grid3x3],
+] as const;
+
+function Logo() {
+  return (
+    <svg className="logo" viewBox="0 0 20 20" aria-hidden="true">
+      <rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2" fill="none" />
+      <path d="M6 7v6M8.5 7v6M10 7v6M12.5 7v6M14 7v6" />
+    </svg>
+  );
+}
 
 export function App() {
   const [tab, setTab] = useState<'jobs' | 'editor'>('jobs');
@@ -65,63 +84,84 @@ export function App() {
 
   const job = jobs.find((j) => j.id === selected) ?? null;
   const pxPerMm = CSS_PX_PER_MM * calibration;
+  const port = rawPort ?? 9100;
 
   return (
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="logo" aria-hidden="true" />
-          <div>
-            <h1>Impressora Virtual de Etiquetas</h1>
-            <p className="muted small">
-              <span className={online ? 'dot on' : 'dot'} />
-              {online ? 'Conectado' : 'Sem conexão com o servidor'}
-              {rawPort ? ` · recebendo na porta ${rawPort}` : ''}
-              {settings
-                ? ` · ${settings.dpi} dpi · padrão ${settings.widthMm} × ${settings.heightMm} mm`
-                : ''}
-            </p>
-          </div>
+          <Logo />
+          <h1>Impressora Virtual</h1>
         </div>
-        <nav className="tabs">
-          <button className={tab === 'jobs' ? 'tab active' : 'tab'} onClick={() => setTab('jobs')}>
-            Impressões ({jobs.length})
+
+        <nav className="tabs" aria-label="Seções">
+          <button
+            className={tab === 'jobs' ? 'tab active' : 'tab'}
+            aria-current={tab === 'jobs' ? 'page' : undefined}
+            onClick={() => setTab('jobs')}
+          >
+            Impressões
+            <span className="count">{jobs.length}</span>
           </button>
           <button
             className={tab === 'editor' ? 'tab active' : 'tab'}
+            aria-current={tab === 'editor' ? 'page' : undefined}
             onClick={() => setTab('editor')}
           >
             Editor
           </button>
         </nav>
-        <div className="zoom">
-          <span className="muted small">Visualização</span>
-          <div className="segmented">
-            {(
-              [
-                ['fit', 'Ajustar'],
-                ['real', 'Tamanho real'],
-                ['pixels', '1 ponto = 1 pixel'],
-              ] as const
-            ).map(([k, label]) => (
-              <button key={k} className={zoom === k ? 'active' : ''} onClick={() => setZoom(k)}>
-                {label}
+
+        <p className={online ? 'status on' : 'status'} role="status">
+          <span className="led" aria-hidden="true" />
+          {online ? (
+            <>
+              <span>Recebendo na porta {port}</span>
+              {settings && (
+                <span className="status-extra">
+                  {settings.dpi} dpi · {formatSize(settings.widthMm, settings.heightMm)}
+                </span>
+              )}
+            </>
+          ) : (
+            <span>Sem conexão com o servidor</span>
+          )}
+        </p>
+
+        <div className="toolbar">
+          <div className="segmented" role="group" aria-label="Escala da etiqueta">
+            {ZOOMS.map(([k, label, Icon]) => (
+              <button
+                key={k}
+                className={zoom === k ? 'active' : ''}
+                aria-pressed={zoom === k}
+                title={label}
+                onClick={() => setZoom(k)}
+              >
+                <Icon {...ICON} />
+                <span className="segmented-text">{label}</span>
               </button>
             ))}
           </div>
-          <button className="button small" onClick={() => setShowSettings((v) => !v)}>
-            Configurar
+          <button
+            className={showSettings ? 'button icon active' : 'button icon'}
+            aria-expanded={showSettings}
+            aria-label="Configurar a impressora virtual"
+            title="Configurar"
+            onClick={() => setShowSettings((v) => !v)}
+          >
+            <SlidersHorizontal {...ICON} />
           </button>
         </div>
       </header>
 
       {showSettings && settings && (
-        <section className="settings-drawer">
-          <div>
+        <section className="settings-sheet" aria-label="Configuração">
+          <div className="sheet-block">
             <h3>Impressora virtual</h3>
-            <p className="muted small">
-              Vale para o que chega pela porta {rawPort ?? 9100} e pela API sem opções. O tamanho
-              definido no código tem prioridade.
+            <p className="hint">
+              Vale para o que chega pela porta {port} e pela API sem opções. O tamanho definido no
+              código tem prioridade.
             </p>
             <SettingsForm value={settings} onChange={saveSettings} />
             <label className="check">
@@ -133,39 +173,57 @@ export function App() {
               Abrir automaticamente cada nova impressão
             </label>
           </div>
-          <div>
+          <div className="sheet-block">
             <h3>Calibrar o tamanho real</h3>
-            <p className="muted small">
-              Encoste um cartão de crédito (85,6 mm) na tela e ajuste até a barra ter a mesma
-              largura.
+            <p className="hint">
+              Encoste um cartão de crédito na tela e ajuste até o contorno ter o mesmo tamanho.
             </p>
-            <div className="calibration-bar" style={{ width: 85.6 * pxPerMm }} />
-            <input
-              type="range"
-              min={0.6}
-              max={1.6}
-              step={0.005}
-              value={calibration}
-              onChange={(e) => setCalibration(Number(e.target.value))}
-              aria-label="Fator de calibração"
-            />
-            <span className="muted small"> fator {calibration.toFixed(3)}</span>
+            <div
+              className="card-outline"
+              style={{
+                width: CARD_MM.w * pxPerMm,
+                height: CARD_MM.h * pxPerMm,
+                borderRadius: CARD_MM.r * pxPerMm,
+              }}
+            >
+              <span>85,6 × 54 mm</span>
+            </div>
+            <div className="range">
+              <input
+                type="range"
+                min={0.6}
+                max={1.6}
+                step={0.005}
+                value={calibration}
+                onChange={(e) => setCalibration(Number(e.target.value))}
+                aria-label="Fator de calibração"
+              />
+              <span className="meta">{calibration.toFixed(3).replace('.', ',')}×</span>
+            </div>
           </div>
+          <button
+            className="button icon ghost sheet-close"
+            aria-label="Fechar"
+            onClick={() => setShowSettings(false)}
+          >
+            <X {...ICON} />
+          </button>
         </section>
       )}
 
       {tab === 'jobs' ? (
         <main className="layout">
-          <aside className="sidebar">
+          <aside className="sidebar" aria-label="Histórico">
             <div className="sidebar-header">
-              <strong>Histórico</strong>
+              <h2>Histórico</h2>
               {jobs.length > 0 && (
                 <button
-                  className="button small"
+                  className="button ghost small"
                   onClick={() => {
                     if (confirm('Apagar todas as impressões?')) void api.clear();
                   }}
                 >
+                  <Trash2 {...ICON} />
                   Limpar
                 </button>
               )}
@@ -175,6 +233,7 @@ export function App() {
           <section className="content">
             {job ? (
               <JobDetail
+                key={job.id}
                 job={job}
                 zoom={zoom}
                 pxPerMm={pxPerMm}
@@ -182,25 +241,55 @@ export function App() {
               />
             ) : (
               <div className="welcome">
-                <h2>Pronto para receber impressões</h2>
-                <p>Envie uma etiqueta de qualquer um destes jeitos:</p>
-                <ul>
-                  <li>
-                    Imprima na fila <strong>Etiquetas-Virtual</strong> do CUPS (ou do
-                    Wine/OneHealth).
-                  </li>
-                  <li>
-                    Mande os bytes para a porta TCP <code>{rawPort ?? 9100}</code>.
-                  </li>
-                  <li>
-                    Use a API: <code>POST /api/jobs</code> com{' '}
-                    <code>{'{"code": "^XA...^XZ"}'}</code>.
-                  </li>
-                  <li>
-                    Peça para a IA usar a ferramenta <code>imprimir_etiqueta</code> (MCP).
-                  </li>
-                  <li>Ou escreva o código na aba Editor.</li>
-                </ul>
+                <header>
+                  <h2>Pronto para receber impressões</h2>
+                  <p className="hint">
+                    Cada etiqueta enviada sai aqui, no tamanho e na resolução da impressora.
+                  </p>
+                </header>
+                {settings && (
+                  <LabelView
+                    widthMm={settings.widthMm}
+                    heightMm={settings.heightMm}
+                    widthDots={Math.round((settings.widthMm * settings.dpi) / 25.4)}
+                    heightDots={Math.round((settings.heightMm * settings.dpi) / 25.4)}
+                    zoom={zoom}
+                    pxPerMm={pxPerMm}
+                    caption={
+                      <>
+                        <span>Aguardando</span>
+                        <span>{formatSize(settings.widthMm, settings.heightMm)}</span>
+                        <span>{settings.dpi} dpi</span>
+                      </>
+                    }
+                  />
+                )}
+                <dl className="routes">
+                  <div>
+                    <dt>Fila do CUPS, também no Wine e no OneHealth</dt>
+                    <dd>Etiquetas-Virtual</dd>
+                  </div>
+                  <div>
+                    <dt>Porta TCP, bytes crus</dt>
+                    <dd>{port}</dd>
+                  </div>
+                  <div>
+                    <dt>API</dt>
+                    <dd>POST /api/jobs</dd>
+                  </div>
+                  <div>
+                    <dt>IA, pelo MCP</dt>
+                    <dd>imprimir_etiqueta</dd>
+                  </div>
+                  <div>
+                    <dt>Código escrito à mão</dt>
+                    <dd>
+                      <button className="link" onClick={() => setTab('editor')}>
+                        Abrir o Editor
+                      </button>
+                    </dd>
+                  </div>
+                </dl>
               </div>
             )}
           </section>

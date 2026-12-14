@@ -150,3 +150,27 @@ export function parseControlChars(code: string): string {
     String.fromCharCode(n.startsWith('0x') ? Number.parseInt(n.slice(2), 16) : names[n]!),
   );
 }
+
+const mmFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+
+/** Medidas no formato brasileiro: 101,6 × 50,8 mm. */
+export function formatSize(widthMm: number, heightMm: number): string {
+  return `${mmFormat.format(widthMm)} × ${mmFormat.format(heightMm)} mm`;
+}
+
+/** Nome curto da linguagem para listas e legendas: ZPL, PPLA, PPLB. */
+export const LANGUAGE_SHORT: Record<Language, string> = {
+  zpl: 'ZPL',
+  ppla: 'PPLA',
+  pplb: 'PPLB',
+};
+
+/** Muda quando a impressão é renderizada de novo, para o navegador buscar o PNG novo. */
+export function renderVersion(job: Job): string {
+  const s = job.settings;
+  return `${s.dpi}-${s.language}-${s.widthMm}-${s.heightMm}-${job.language}`;
+}
+
+export function jobTitle(job: Job): string {
+  return job.name || `Impressão ${job.id.slice(-6)}`;
+}

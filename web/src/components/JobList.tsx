@@ -1,13 +1,25 @@
-import { LANGUAGE_LABELS, SOURCE_LABELS, type Job } from '../api';
+import { TriangleAlert } from 'lucide-react';
+import {
+  formatSize,
+  jobTitle,
+  LANGUAGE_SHORT,
+  renderVersion,
+  SOURCE_LABELS,
+  type Job,
+} from '../api';
 
-const time = (iso: string) =>
-  new Date(iso).toLocaleString('pt-BR', {
-    day: '2-digit',
-    month: '2-digit',
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+
+function time(iso: string) {
+  const d = new Date(iso);
+  const clock = d.toLocaleTimeString('pt-BR', {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
   });
+  if (sameDay(d, new Date())) return clock;
+  return `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${clock.slice(0, 5)}`;
+}
 
 interface Props {
   jobs: Job[];
@@ -18,9 +30,9 @@ interface Props {
 export function JobList({ jobs, selected, onSelect }: Props) {
   if (jobs.length === 0) {
     return (
-      <div className="empty-list">
-        <p>Nenhuma impressão ainda.</p>
-        <p className="muted">Imprima na impressora virtual, envie pela API ou use o Editor.</p>
+      <div className="list-empty">
+        <p>Nenhuma impressão ainda</p>
+        <p className="muted">Cada etiqueta recebida aparece aqui, a mais recente em cima.</p>
       </div>
     );
   }
@@ -28,28 +40,38 @@ export function JobList({ jobs, selected, onSelect }: Props) {
     <ul className="job-list">
       {jobs.map((job) => {
         const page = job.pages[0];
+        const thumb = job.links.pages[0];
         return (
           <li key={job.id}>
             <button
-              className={job.id === selected ? 'job-item active' : 'job-item'}
+              className={job.id === selected ? 'job-row active' : 'job-row'}
+              aria-current={job.id === selected ? 'true' : undefined}
               onClick={() => onSelect(job.id)}
             >
-              <span className="job-title">{job.name || `Impressão ${job.id.slice(-6)}`}</span>
-              <span className="job-meta">
-                <span className={`badge lang-${job.language}`}>
-                  {LANGUAGE_LABELS[job.language].split(' ')[0]}
-                </span>
-                <span className="badge">{SOURCE_LABELS[job.source]}</span>
-                {job.warnings.length > 0 && (
-                  <span className="badge warn" title={job.warnings.join('\n')}>
-                    {job.warnings.length} aviso{job.warnings.length > 1 ? 's' : ''}
-                  </span>
-                )}
+              <span className="thumb" aria-hidden="true">
+                {thumb && <img src={`${thumb}?v=${renderVersion(job)}`} alt="" loading="lazy" />}
               </span>
-              <span className="job-sub">
-                {time(job.createdAt)}
-                {page ? ` · ${page.widthMm} × ${page.heightMm} mm` : ' · sem etiquetas'}
-                {job.pages.length > 1 ? ` · ${job.pages.length} etiquetas` : ''}
+              <span className="job-text">
+                <span className="job-line">
+                  <span className="job-title">{jobTitle(job)}</span>
+                  <span className="job-time">{time(job.createdAt)}</span>
+                </span>
+                <span className="job-line job-meta">
+                  <span>
+                    {LANGUAGE_SHORT[job.language]}
+                    {page ? ` · ${formatSize(page.widthMm, page.heightMm)}` : ' · sem etiqueta'}
+                    {job.pages.length > 1 ? ` · ${job.pages.length} etiquetas` : ''}
+                  </span>
+                  <span className="job-source">
+                    {job.warnings.length > 0 && (
+                      <span className="job-warn" title={job.warnings.join('\n')}>
+                        <TriangleAlert size={12} strokeWidth={1.75} aria-hidden="true" />
+                        {job.warnings.length}
+                      </span>
+                    )}
+                    {SOURCE_LABELS[job.source]}
+                  </span>
+                </span>
               </span>
             </button>
           </li>
