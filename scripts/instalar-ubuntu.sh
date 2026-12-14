@@ -53,20 +53,27 @@ sleep 1
 systemctl --user --no-pager --lines=3 status impressora-virtual.service || true
 
 if [[ $SEM_CUPS -eq 0 ]]; then
-  echo "==> Criando a fila \"$FILA\" no CUPS (pede a senha do sudo)"
   if ! command -v lpadmin >/dev/null; then
     echo "CUPS não encontrado. Instale com: sudo apt install cups" >&2
     exit 1
   fi
+  # Quem está no grupo lpadmin (o padrão do primeiro usuário do Ubuntu) administra o CUPS sem sudo.
+  SUDO=sudo
+  if id -nG | tr ' ' '\n' | grep -qx lpadmin; then
+    SUDO=
+    echo "==> Criando a fila \"$FILA\" no CUPS"
+  else
+    echo "==> Criando a fila \"$FILA\" no CUPS (pede a senha do sudo)"
+  fi
   # Fila "raw": o CUPS repassa os bytes sem converter, como faz com a Argox.
-  if ! sudo lpadmin -p "$FILA" -E -v "socket://127.0.0.1:$PORTA_RAW" -m raw \
+  if ! $SUDO lpadmin -p "$FILA" -E -v "socket://127.0.0.1:$PORTA_RAW" -m raw \
     -D "Impressora virtual de etiquetas" -L "Esta máquina" 2>/dev/null; then
     # Versões novas do CUPS podem recusar "-m raw": sem modelo a fila também fica raw.
-    sudo lpadmin -p "$FILA" -E -v "socket://127.0.0.1:$PORTA_RAW" \
+    $SUDO lpadmin -p "$FILA" -E -v "socket://127.0.0.1:$PORTA_RAW" \
       -D "Impressora virtual de etiquetas" -L "Esta máquina"
   fi
-  sudo cupsenable "$FILA" || true
-  sudo cupsaccept "$FILA" || true
+  $SUDO cupsenable "$FILA" || true
+  $SUDO cupsaccept "$FILA" || true
   lpstat -v "$FILA"
 fi
 
