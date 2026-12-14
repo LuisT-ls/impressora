@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NotFoundError } from '../errors.js';
 import { renderJob, type Language, type SidesMm } from '../render/index.js';
-import type { Settings } from './settings.js';
+import type { JobSettings } from './settings.js';
 
 export type JobSource = 'porta-raw' | 'api' | 'mcp' | 'editor';
 
@@ -29,7 +29,7 @@ export interface Job {
   name?: string;
   bytes: number;
   language: Language;
-  settings: Settings;
+  settings: JobSettings;
   pages: JobPage[];
   warnings: string[];
 }
@@ -91,7 +91,7 @@ export class JobStore extends EventEmitter<JobStoreEvents> {
     return job;
   }
 
-  async add(data: Buffer, meta: NewJob, settings: Settings): Promise<Job> {
+  async add(data: Buffer, meta: NewJob, settings: JobSettings): Promise<Job> {
     const id = newId();
     const jobDir = join(this.dir, id);
     await mkdir(jobDir, { recursive: true });
@@ -115,7 +115,7 @@ export class JobStore extends EventEmitter<JobStoreEvents> {
     return job;
   }
 
-  async rerender(id: string, settings: Settings): Promise<Job> {
+  async rerender(id: string, settings: JobSettings): Promise<Job> {
     const job = this.get(id);
     const updated = await this.renderInto({ ...job, settings }, await this.raw(id));
     this.jobs.set(id, updated);
@@ -152,7 +152,7 @@ export class JobStore extends EventEmitter<JobStoreEvents> {
 
   private async renderInto(job: Job, data: Buffer): Promise<Job> {
     const jobDir = join(this.dir, job.id);
-    const result = renderJob(data, job.settings);
+    const result = await renderJob(data, job.settings);
     // Apaga páginas antigas de uma renderização anterior.
     for (const name of await readdir(jobDir)) {
       if (name.startsWith('page-')) await rm(join(jobDir, name), { force: true });

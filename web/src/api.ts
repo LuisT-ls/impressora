@@ -1,5 +1,7 @@
-export type Language = 'zpl' | 'ppla' | 'pplb';
-export type LanguageSetting = Language | 'auto';
+export type CommandLanguage = 'zpl' | 'ppla' | 'pplb';
+/** PDF e imagem chegam prontos e a impressora virtual os desenha como o driver faria. */
+export type Language = CommandLanguage | 'pdf' | 'imagem';
+export type LanguageSetting = CommandLanguage | 'auto';
 
 export interface Settings {
   language: LanguageSetting;
@@ -33,7 +35,7 @@ export interface Job {
   name?: string;
   bytes: number;
   language: Language;
-  settings: Settings;
+  settings: Settings & { imageDpi?: number; copies?: number };
   pages: JobPage[];
   warnings: string[];
   links: { raw: string; pages: string[] };
@@ -92,7 +94,29 @@ export const api = {
   saveSettings: (s: Partial<Settings>) =>
     request<Settings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) }),
   jobs: () => request<{ jobs: Job[] }>('/api/jobs').then((r) => r.jobs),
-  job: (id: string) => request<{ job: Job; code: string; encoding: string }>(`/api/jobs/${id}`),
+  job: (id: string) =>
+    request<{
+      job: Job;
+      /** null quando a impressão é um PDF ou imagem. */
+      code: string | null;
+      encoding: string | null;
+      file: { kind: 'pdf' | 'imagem'; format: string } | null;
+    }>(`/api/jobs/${id}`),
+  /** Envia um PDF ou imagem como a impressora o receberia pelo driver. */
+  uploadFile: (file: File, s: Settings) => {
+    const query = new URLSearchParams({
+      name: file.name,
+      source: 'editor',
+      dpi: String(s.dpi),
+      widthMm: String(s.widthMm),
+      heightMm: String(s.heightMm),
+    });
+    return request<{ job: Job }>(`/api/jobs?${query}`, {
+      method: 'POST',
+      body: file,
+      headers: { 'content-type': file.type || 'application/octet-stream' },
+    }).then((r) => r.job);
+  },
   createJob: (
     body: {
       code: string;
@@ -172,7 +196,23 @@ export const LANGUAGE_SHORT: Record<Language, string> = {
   zpl: 'ZPL',
   ppla: 'PPLA',
   pplb: 'PPLB',
+  pdf: 'PDF',
+  imagem: 'Imagem',
 };
+
+/** Nome completo do que a impressão era, para o cabeçalho de uma impressão. */
+export const JOB_LANGUAGE_LABELS: Record<Language, string> = {
+  zpl: 'ZPL (Zebra)',
+  ppla: 'PPLA (Argox)',
+  pplb: 'PPLB / EPL',
+  pdf: 'PDF, pelo driver',
+  imagem: 'Imagem, pelo driver',
+};
+
+/** É um arquivo pronto (PDF ou imagem), que só sai certo pelo driver da impressora? */
+export function isFileJob(job: Pick<Job, 'language'>): boolean {
+  return job.language === 'pdf' || job.language === 'imagem';
+}
 
 /** Muda quando a impressão é renderizada de novo, para o navegador buscar o PNG novo. */
 export function renderVersion(job: Job): string {

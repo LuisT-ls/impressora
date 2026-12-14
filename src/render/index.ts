@@ -1,26 +1,44 @@
 import { detectLanguage } from './detect.js';
 import { renderLabel, type Sides } from './draw.js';
+import { DEFAULT_IMAGE_DPI, detectFile, renderFile } from './files.js';
 import { parsePpla } from './languages/ppla.js';
 import { parsePplb } from './languages/pplb.js';
 import { parseZpl } from './languages/zpl.js';
-import { dotsToMm, mmToDots, type Language, type ParseOptions, type ParseResult } from './model.js';
+import {
+  dotsToMm,
+  mmToDots,
+  type CommandLanguage,
+  type Language,
+  type ParseOptions,
+  type ParseResult,
+} from './model.js';
 
-export type { Language } from './model.js';
+export type { CommandLanguage, Language } from './model.js';
 export { detectLanguage } from './detect.js';
+export { detectFile, DEFAULT_IMAGE_DPI } from './files.js';
 
 export const LANGUAGES: Record<Language, string> = {
   zpl: 'ZPL (Zebra)',
   ppla: 'PPLA (Argox)',
   pplb: 'PPLB / EPL (Argox / Eltron)',
+  pdf: 'PDF (pelo driver)',
+  imagem: 'Imagem (pelo driver)',
 };
 
 export interface RenderSettings {
-  /** 'auto' detecta pelo conteúdo. */
-  language: Language | 'auto';
+  /** 'auto' detecta pelo conteúdo. PDF e imagem são sempre reconhecidos pelos primeiros bytes. */
+  language: CommandLanguage | 'auto';
   dpi: number;
-  /** Tamanho padrão da etiqueta, usado quando o código não define. */
+  /**
+   * Tamanho padrão da etiqueta, usado quando o código não define. Para PDF e imagem, que
+   * trazem o próprio tamanho, é o tamanho da etiqueta no rolo, para avisar se a página não cabe.
+   */
   widthMm: number;
   heightMm: number;
+  /** Resolução das imagens recebidas (padrão: 203, a do PNG que o OneHealth gera). */
+  imageDpi?: number;
+  /** Cópias de um PDF ou imagem (no código, as cópias vêm do próprio código). */
+  copies?: number;
 }
 
 /** Medida de cada lado da etiqueta, em milímetros. */
@@ -62,20 +80,32 @@ function overflowWarning(o: SidesMm): string | null {
   return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} e ${parts.at(-1)}`;
 }
 
-const PARSERS: Record<Language, (input: string, opts: ParseOptions) => ParseResult> = {
+const PARSERS: Record<CommandLanguage, (input: string, opts: ParseOptions) => ParseResult> = {
   zpl: parseZpl,
   ppla: parsePpla,
   pplb: parsePplb,
 };
 
-/**
- * Renderiza os bytes enviados à impressora. Os bytes são lidos como latin1
- * (1 caractere = 1 byte) e cada linguagem aplica a própria página de código.
- */
-export function renderJob(data: Buffer, settings: RenderSettings): RenderResult {
+/** Interpreta os bytes: arquivo pronto (PDF, imagem) ou código numa linguagem de etiqueta. */
+async function parse(
+  data: Buffer,
+  settings: RenderSettings,
+  warnings: string[],
+): Promise<{ language: Language; result: ParseResult }> {
+  const file = detectFile(data);
+  if (file) {
+    const result = await renderFile(data, file, {
+      dpi: settings.dpi,
+      imageDpi: settings.imageDpi ?? DEFAULT_IMAGE_DPI,
+      copies: settings.copies ?? 1,
+      widthMm: settings.widthMm,
+      heightMm: settings.heightMm,
+    });
+    return { language: file.kind, result };
+  }
+
   const text = data.toString('latin1');
-  const warnings: string[] = [];
-  let language: Language;
+  let language: CommandLanguage;
   if (settings.language === 'auto') {
     const detected = detectLanguage(text);
     if (!detected) {
@@ -85,12 +115,22 @@ export function renderJob(data: Buffer, settings: RenderSettings): RenderResult 
   } else {
     language = settings.language;
   }
-
   const result = PARSERS[language](text, {
     dpi: settings.dpi,
     widthDots: mmToDots(settings.widthMm, settings.dpi),
     heightDots: mmToDots(settings.heightMm, settings.dpi),
   });
+  return { language, result };
+}
+
+/**
+ * Renderiza os bytes enviados à impressora. Os bytes de código são lidos como latin1
+ * (1 caractere = 1 byte) e cada linguagem aplica a própria página de código. PDF e imagem
+ * são rasterizados como o driver do Windows faria.
+ */
+export async function renderJob(data: Buffer, settings: RenderSettings): Promise<RenderResult> {
+  const warnings: string[] = [];
+  const { language, result } = await parse(data, settings, warnings);
   warnings.push(...result.warnings);
   if (result.labels.length === 0) warnings.push('Nenhuma etiqueta encontrada nos dados recebidos');
 

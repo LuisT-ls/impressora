@@ -1,10 +1,19 @@
-import { Download, FileCode, Printer, RefreshCw, Trash2, TriangleAlert } from 'lucide-react';
+import {
+  Download,
+  FileCode,
+  FileImage,
+  Printer,
+  RefreshCw,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   api,
   formatSize,
+  isFileJob,
+  JOB_LANGUAGE_LABELS,
   jobTitle,
-  LANGUAGE_LABELS,
   renderVersion,
   SOURCE_LABELS,
   type Job,
@@ -31,12 +40,13 @@ export function JobDetail({ job, zoom, pxPerMm, onDeleted }: Props) {
   const [printers, setPrinters] = useState<PrinterInfo[] | null>(null);
   const [printer, setPrinter] = useState('');
   const version = renderVersion(job);
+  const isFile = isFileJob(job);
 
   // O componente é recriado a cada impressão selecionada (key = id), então só busca o código.
   useEffect(() => {
     api
       .job(job.id)
-      .then((r) => setCode(r.code))
+      .then((r) => setCode(r.code ?? ''))
       .catch(() => setCode(''));
   }, [job.id]);
 
@@ -73,7 +83,7 @@ export function JobDetail({ job, zoom, pxPerMm, onDeleted }: Props) {
         <div className="detail-heading">
           <h2>{jobTitle(job)}</h2>
           <p className="meta">
-            <span>{LANGUAGE_LABELS[job.language]}</span>
+            <span>{JOB_LANGUAGE_LABELS[job.language]}</span>
             <span>{job.bytes.toLocaleString('pt-BR')} bytes</span>
             <span>
               {SOURCE_LABELS[job.source]}
@@ -90,8 +100,8 @@ export function JobDetail({ job, zoom, pxPerMm, onDeleted }: Props) {
             </a>
           )}
           <a className="button" href={job.links.raw}>
-            <FileCode {...ICON} />
-            Código
+            {isFile ? <FileImage {...ICON} /> : <FileCode {...ICON} />}
+            {job.language === 'pdf' ? 'PDF' : isFile ? 'Imagem' : 'Código'}
           </a>
           <button
             className="button ghost danger"
@@ -165,8 +175,9 @@ export function JobDetail({ job, zoom, pxPerMm, onDeleted }: Props) {
         <section className="panel">
           <h3>Ver com outra configuração</h3>
           <p className="hint">
-            O tamanho definido no próprio código (^PW e ^LL, q e Q) tem prioridade sobre o tamanho
-            padrão.
+            {isFile
+              ? 'O tamanho vem da própria página. Largura e altura aqui são as da etiqueta no rolo, para conferir se a página cabe; a linguagem não se aplica.'
+              : 'O tamanho definido no próprio código (^PW e ^LL, q e Q) tem prioridade sobre o tamanho padrão.'}
           </p>
           <SettingsForm value={draft} onChange={setDraft} />
           <div className="panel-actions">
@@ -184,10 +195,11 @@ export function JobDetail({ job, zoom, pxPerMm, onDeleted }: Props) {
         <section className="panel">
           <h3>Imprimir de verdade</h3>
           <p className="hint">
-            Envia os bytes originais, sem conversão, para uma impressora instalada, como a Argox no
-            CUPS.
+            {isFile
+              ? 'Um PDF ou imagem só sai certo pelo driver da impressora, e o envio daqui é dos bytes crus, sem driver. Imprima pelo sistema de origem.'
+              : 'Envia os bytes originais, sem conversão, para uma impressora instalada, como a Argox no CUPS.'}
           </p>
-          {printers === null ? (
+          {isFile ? null : printers === null ? (
             <div className="panel-actions">
               <button className="button" onClick={loadPrinters}>
                 <Printer {...ICON} />
@@ -224,10 +236,22 @@ export function JobDetail({ job, zoom, pxPerMm, onDeleted }: Props) {
 
       <section className="panel code-panel">
         <div className="panel-head">
-          <h3>Código recebido</h3>
+          <h3>{isFile ? 'Arquivo recebido' : 'Código recebido'}</h3>
           <span className="meta">{job.bytes.toLocaleString('pt-BR')} bytes</span>
         </div>
-        {code === null ? <p className="muted">Carregando…</p> : <CodeView code={code} />}
+        {isFile ? (
+          <p className="muted">
+            {job.language === 'pdf' ? 'PDF' : 'Imagem'} sem código de impressora: a impressora
+            virtual desenhou {job.language === 'pdf' ? 'cada página' : 'a imagem'} em tamanho real,
+            a {job.settings.dpi} dpi, e passou para preto e branco, como o driver faria.
+            {job.language === 'imagem' &&
+              ` A imagem foi lida a ${job.settings.imageDpi ?? 203} dpi (1 pixel = 1 ponto a 203 dpi).`}
+          </p>
+        ) : code === null ? (
+          <p className="muted">Carregando…</p>
+        ) : (
+          <CodeView code={code} />
+        )}
       </section>
     </article>
   );

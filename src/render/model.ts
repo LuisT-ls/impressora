@@ -165,7 +165,11 @@ export interface LabelDoc {
   items: LabelItem[];
 }
 
-export type Language = 'zpl' | 'ppla' | 'pplb';
+/** Linguagens de comando, interpretadas por um parser. */
+export type CommandLanguage = 'zpl' | 'ppla' | 'pplb';
+
+/** O que a impressão era: comandos, ou um arquivo pronto que o driver rasteriza (PDF, imagem). */
+export type Language = CommandLanguage | 'pdf' | 'imagem';
 
 export interface ParseOptions {
   dpi: number;

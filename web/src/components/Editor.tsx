@@ -1,4 +1,4 @@
-import { Printer, TriangleAlert } from 'lucide-react';
+import { FileUp, Printer, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   api,
@@ -33,6 +33,20 @@ export function Editor({ settings, zoom, pxPerMm, onSaved }: Props) {
   const [saving, setSaving] = useState(false);
   const [encoding, setEncoding] = useState<ByteEncoding>('utf8');
   const gutter = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  /** PDF ou imagem vai direto para o histórico, como se tivesse saído pelo driver. */
+  const openFile = async (file: File) => {
+    setSaving(true);
+    try {
+      const job = await api.uploadFile(file, opts);
+      onSaved(job.id);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, code);
@@ -129,7 +143,30 @@ export function Editor({ settings, zoom, pxPerMm, onSaved }: Props) {
             <Printer {...ICON} />
             Imprimir
           </button>
-          <span className="hint">Salva no histórico, como uma impressão recebida</span>
+          <button
+            className="button"
+            onClick={() => fileInput.current?.click()}
+            disabled={saving}
+            title="Rótulo que sai pelo driver: PDF do rótulo personalizado ou PNG do editor de rótulos"
+          >
+            <FileUp {...ICON} />
+            Abrir PDF ou imagem
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            hidden
+            accept=".pdf,.png,.jpg,.jpeg,.bmp,application/pdf,image/png,image/jpeg,image/bmp"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void openFile(file);
+            }}
+          />
+          <span className="hint">
+            Salva no histórico, como uma impressão recebida. No PDF e na imagem, largura e altura
+            são as da etiqueta no rolo
+          </span>
         </div>
       </section>
 
