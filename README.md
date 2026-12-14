@@ -170,9 +170,11 @@ Comandos não suportados aparecem como **avisos** na interface e na resposta da 
 - **Fontes:** as fontes internas das impressoras são proprietárias (ex.: a CG Triumvirate da
   Zebra). Usamos Roboto Condensed (escalável) e Roboto Mono (matriz fixa), então a largura dos
   textos pode variar um pouco. Posições, caixas e códigos de barras saem no ponto exato.
-- **PPLA:** a tabela de fontes 0–8, a origem (canto inferior esquerdo) e o formato dos códigos
-  2D ainda precisam ser conferidos com impressões reais na Argox (`src/render/languages/ppla.ts`,
-  valores marcados com CALIBRAR).
+- **PPLA:** os tamanhos da fonte 9 seguem o [manual de programação PPLA da
+  Argox](https://a-one.uz/pdf/PPLA_Programmer_manual_MercurySeries.pdf). A tabela de fontes
+  0–8, a origem (canto inferior esquerdo) e o formato dos códigos 2D ainda precisam ser
+  conferidos com impressões reais na Argox (`src/render/languages/ppla.ts`, valores marcados
+  com CALIBRAR).
 - **PDF e imagem:** o cinza vira preto ou branco pelo limiar de 50% (o driver pode pontilhar), e
   os ajustes do driver (deslocamento, escurecimento, ajuste ao papel) não são simulados.
 - Ainda não suportados: formatos armazenados (`^DF`/`^XF`, `FK`), contadores e variáveis,

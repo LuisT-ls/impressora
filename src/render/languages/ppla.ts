@@ -58,6 +58,22 @@ function multiplier(c: string | undefined): number {
   return 1;
 }
 
+/**
+ * Fonte 9 (ASD smooth): o campo de 3 caracteres é um CÓDIGO de tamanho, não pontos.
+ * "000" a "010" seguem a tabela do manual de programação PPLA da Argox
+ * (https://a-one.uz/pdf/PPLA_Programmer_manual_MercurySeries.pdf, seção "Text");
+ * "Ann" é o tamanho direto em pontos (ex.: "A08" = 8 pt), como no DPL da Datamax.
+ * Outro valor é o número de uma fonte carregada na impressora (soft font): devolve null.
+ */
+const SMOOTH_FONT_POINTS = [5, 6, 8, 10, 12, 14, 18, 24, 30, 36, 48];
+
+function smoothFontPoints(code: string): number | null {
+  const direct = /^[Aa](\d\d)$/.exec(code);
+  if (direct) return Number(direct[1]) || null;
+  if (/^\d{3}$/.test(code)) return SMOOTH_FONT_POINTS[Number(code)] ?? null;
+  return null;
+}
+
 /** Rotação do PPLA: 1 = 0°, 2 = 90° (anti-horário), 3 = 180°, 4 = 270°. */
 function rotation(c: string): Rotation {
   // No canvas o ângulo positivo é horário; 90° anti-horário = 270° horário.
@@ -239,9 +255,13 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
       const vm = multiplier(d) * dot.h;
       let font: FontSpec;
       if (id === '9') {
-        // Fonte suave (CG Triumvirate): eee = tamanho em pontos, ex.: "A08" ou "008".
-        const pt = Number(eee.replace(/^[A-Za-z]/, '')) || 10;
-        const h = Math.round((pt / 72) * opts.dpi);
+        const pt = smoothFontPoints(eee);
+        if (pt === null) {
+          warnings.add(
+            `Fonte 9 com tamanho "${eee}": seria uma fonte carregada na impressora (soft font), que não temos; mostrada em 10 pt`,
+          );
+        }
+        const h = Math.round(((pt ?? 10) / 72) * opts.dpi);
         font = { kind: 'scalable', height: h * multiplier(d), width: h * multiplier(c) };
       } else {
         const f = PPLA_FONTS_203[id]!;
