@@ -126,4 +126,18 @@ describe('API', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json().printed).toMatchObject({ printer: 'Mock_Laser', sizeBytes: ZPL.length });
   });
+
+  it('desliga logo mesmo com a interface conectada aos eventos ao vivo', async () => {
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    const res = await fetch(`${address}/api/events`);
+    const reader = res.body!.getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    expect(first).toContain('event: hello');
+
+    const started = Date.now();
+    await app.close();
+    expect(Date.now() - started).toBeLessThan(2000);
+    // A conexão de eventos foi encerrada pelo servidor.
+    expect((await reader.read()).done).toBe(true);
+  });
 });

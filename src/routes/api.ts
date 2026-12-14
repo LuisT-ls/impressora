@@ -274,6 +274,13 @@ export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, opts) => {
 
   // ---------- Eventos ao vivo (Server-Sent Events) ----------
 
+  // A interface deixa a conexão de eventos sempre aberta. Sem fechá-la, app.close() espera
+  // por ela para sempre, e o systemd só derruba o serviço à força, 90 s depois.
+  const streams = new Set<FastifyReply['raw']>();
+  app.addHook('preClose', async () => {
+    for (const res of streams) res.end();
+  });
+
   app.get('/events', (request: FastifyRequest, reply: FastifyReply) => {
     reply.hijack();
     const res = reply.raw;
@@ -294,7 +301,9 @@ export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, opts) => {
     store.on('cleared', onCleared);
     const heartbeat = setInterval(() => res.write(': ping\n\n'), 25_000);
     send('hello', { rawPort: opts.rawPort });
+    streams.add(res);
     request.raw.on('close', () => {
+      streams.delete(res);
       clearInterval(heartbeat);
       store.off('added', onAdded);
       store.off('updated', onUpdated);
