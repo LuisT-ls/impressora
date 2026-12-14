@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export type ZoomMode = 'fit' | 'real' | 'pixels';
 
 interface Props {
-  src: string;
+  /** Sem imagem, mostra a etiqueta em branco esperando a impressão. */
+  src?: string;
   widthDots: number;
   heightDots: number;
   widthMm: number;
@@ -11,10 +12,15 @@ interface Props {
   zoom: ZoomMode;
   /** Pixels de tela por milímetro no modo "tamanho real" (calibrável). */
   pxPerMm: number;
-  caption?: string;
+  caption?: ReactNode;
+  alt?: string;
+  /** Ocupa mais altura (no Editor a prévia é a coluna inteira). */
+  tall?: boolean;
 }
 
-const RULER = 22;
+const RULER = 24;
+const SLOT = 24;
+const SAFETY = 8;
 
 function Ruler({
   lengthMm,
@@ -27,36 +33,36 @@ function Ruler({
 }) {
   const ticks = [];
   const step = scale < 1.5 ? 5 : 1;
+  const labelEvery = scale * 10 > 22 ? 10 : 20;
   for (let mm = 0; mm <= lengthMm + 0.001; mm += step) {
-    const pos = mm * scale;
+    const pos = Math.round(mm * scale) + 0.5;
     const major = mm % 10 === 0;
-    const mid = mm % 5 === 0;
-    const len = major ? 12 : mid ? 8 : 4;
+    const len = major ? 10 : mm % 5 === 0 ? 6 : 3;
     ticks.push(
       vertical ? (
         <line key={mm} x1={RULER - len} x2={RULER} y1={pos} y2={pos} />
       ) : (
-        <line key={mm} y1={RULER - len} y2={RULER} x1={pos} x2={pos} />
+        <line key={mm} y1={0} y2={len} x1={pos} x2={pos} />
       ),
     );
-    if (major && mm > 0 && scale * 10 > 18) {
+    if (major && mm > 0 && mm % labelEvery === 0) {
       ticks.push(
         vertical ? (
-          <text key={`t${mm}`} x={2} y={pos - 2} className="ruler-label">
+          <text key={`t${mm}`} x={RULER - 13} y={pos + 3} textAnchor="end">
             {mm}
           </text>
         ) : (
-          <text key={`t${mm}`} x={pos + 2} y={9} className="ruler-label">
+          <text key={`t${mm}`} x={pos} y={RULER - 4} textAnchor="middle">
             {mm}
           </text>
         ),
       );
     }
   }
-  const size = lengthMm * scale;
+  const size = Math.ceil(lengthMm * scale) + 1;
   return (
     <svg
-      className="ruler"
+      className={vertical ? 'ruler ruler-v' : 'ruler ruler-h'}
       width={vertical ? RULER : size}
       height={vertical ? size : RULER}
       aria-hidden="true"
@@ -66,7 +72,10 @@ function Ruler({
   );
 }
 
-/** Mostra a etiqueta como papel, com réguas em milímetros. */
+/**
+ * A etiqueta saindo da impressora: o papel no liner, abaixo da barra de corte,
+ * com réguas em milímetros a partir do canto de origem.
+ */
 export function LabelView(props: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState({ w: 600, h: 400 });
@@ -86,33 +95,54 @@ export function LabelView(props: Props) {
   if (props.zoom === 'real') pxPerMm = props.pxPerMm;
   else if (props.zoom === 'pixels') pxPerMm = dotsPerMm;
   else {
-    const fitW = (available.w - RULER - 48) / props.widthMm;
-    const fitH = (Math.max(available.h, 260) - RULER - 48) / props.heightMm;
+    // O liner (2 mm de cada lado) entra na conta para a etiqueta caber inteira.
+    const fitW = (available.w - RULER - SAFETY) / (props.widthMm + 4);
+    const fitH = (available.h - RULER - SLOT - SAFETY) / (props.heightMm + 4);
     pxPerMm = Math.max(0.5, Math.min(fitW, fitH));
   }
-  const w = props.widthMm * pxPerMm;
-  const h = props.heightMm * pxPerMm;
+  const w = Math.round(props.widthMm * pxPerMm);
+  const h = Math.round(props.heightMm * pxPerMm);
+  const liner = Math.round(Math.min(16, Math.max(6, 2 * pxPerMm)));
+  const corner = Math.max(2, Math.min(8, pxPerMm));
 
   return (
-    <div className="label-stage" ref={box}>
-      <div
-        className="label-grid"
-        style={{ gridTemplateColumns: `${RULER}px ${w}px`, gridTemplateRows: `${RULER}px ${h}px` }}
-      >
-        <div className="ruler-corner">mm</div>
-        <Ruler lengthMm={props.widthMm} scale={pxPerMm} />
-        <Ruler lengthMm={props.heightMm} scale={pxPerMm} vertical />
-        <img
-          className="label-paper"
-          src={props.src}
-          width={w}
-          height={h}
-          alt={props.caption ?? 'Pré-visualização da etiqueta'}
-          style={{ imageRendering: pxPerMm >= dotsPerMm ? 'pixelated' : 'auto' }}
-          draggable={false}
-        />
+    <figure className={`stage stage-${props.zoom}${props.tall ? ' stage-tall' : ''}`}>
+      <div className="stage-scroll" ref={box}>
+        <div
+          className="feed"
+          style={{
+            gridTemplateColumns: `${RULER}px ${liner}px ${w}px ${liner}px`,
+            gridTemplateRows: `${SLOT}px ${liner}px ${h}px ${liner}px ${RULER}px`,
+          }}
+        >
+          <div className="slot" aria-hidden="true" />
+          <div className="liner" style={{ borderRadius: corner + 2 }} aria-hidden="true" />
+          {props.src ? (
+            <img
+              className="paper"
+              src={props.src}
+              width={w}
+              height={h}
+              alt={props.alt ?? 'Pré-visualização da etiqueta'}
+              style={{
+                imageRendering: pxPerMm >= dotsPerMm ? 'pixelated' : 'auto',
+                borderRadius: corner,
+              }}
+              draggable={false}
+            />
+          ) : (
+            <div className="paper paper-blank" style={{ borderRadius: corner }} />
+          )}
+          <div className="ruler-v-cell">
+            <Ruler lengthMm={props.heightMm} scale={pxPerMm} vertical />
+          </div>
+          <div className="ruler-h-cell">
+            <Ruler lengthMm={props.widthMm} scale={pxPerMm} />
+          </div>
+          <span className="ruler-unit">mm</span>
+        </div>
       </div>
-      {props.caption && <p className="label-caption">{props.caption}</p>}
-    </div>
+      {props.caption && <figcaption className="stage-caption">{props.caption}</figcaption>}
+    </figure>
   );
 }

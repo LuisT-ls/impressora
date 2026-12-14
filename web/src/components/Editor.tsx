@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
+import { Printer, TriangleAlert } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import {
   api,
   ENCODING_LABELS,
-  LANGUAGE_LABELS,
+  formatSize,
+  LANGUAGE_SHORT,
   parseControlChars,
   type ByteEncoding,
   type RenderPreview,
   type Settings,
 } from '../api';
 import { SAMPLES } from '../samples';
+import { ICON } from './icons';
 import { LabelView, type ZoomMode } from './LabelView';
 import { SettingsForm } from './SettingsForm';
 
@@ -29,6 +32,7 @@ export function Editor({ settings, zoom, pxPerMm, onSaved }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [encoding, setEncoding] = useState<ByteEncoding>('utf8');
+  const gutter = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, code);
@@ -62,80 +66,110 @@ export function Editor({ settings, zoom, pxPerMm, onSaved }: Props) {
     }
   };
 
+  const lineCount = code.split('\n').length;
+
   return (
     <div className="editor">
-      <div className="editor-left">
+      <section className="editor-source">
         <div className="editor-toolbar">
-          <span className="muted small">Exemplos:</span>
-          {(Object.keys(SAMPLES) as (keyof typeof SAMPLES)[]).map((k) => (
-            <button
-              key={k}
-              className="button small"
-              onClick={() => {
-                setCode(SAMPLES[k]);
-                setOpts({ ...opts, language: 'auto' });
-              }}
-            >
-              {LANGUAGE_LABELS[k]}
-            </button>
-          ))}
+          <h2>Código</h2>
+          <div className="segmented" role="group" aria-label="Carregar um exemplo">
+            <span className="segmented-label">Exemplo</span>
+            {(Object.keys(SAMPLES) as (keyof typeof SAMPLES)[]).map((k) => (
+              <button
+                key={k}
+                onClick={() => {
+                  setCode(SAMPLES[k]);
+                  setOpts({ ...opts, language: 'auto' });
+                }}
+              >
+                {LANGUAGE_SHORT[k]}
+              </button>
+            ))}
+          </div>
         </div>
-        <textarea
-          className="code-input"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          spellCheck={false}
-          aria-label="Código da etiqueta"
-        />
-        <p className="muted small">
-          Caracteres de controle do PPLA: escreva <code>&lt;STX&gt;</code>, <code>&lt;SOH&gt;</code>{' '}
-          ou <code>&lt;0x1B&gt;</code>. Os acentos dependem da codificação dos bytes: em UTF-8 sem{' '}
+        <div className="code-editor">
+          <div className="code-gutter" ref={gutter} aria-hidden="true">
+            {Array.from({ length: lineCount }, (_, i) => (
+              <span key={i}>{i + 1}</span>
+            ))}
+          </div>
+          <textarea
+            className="code-input"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            onScroll={(e) => {
+              if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop;
+            }}
+            spellCheck={false}
+            wrap="off"
+            aria-label="Código da etiqueta"
+          />
+        </div>
+        <p className="hint">
+          Caracteres de controle do PPLA: escreva <kbd>&lt;STX&gt;</kbd>, <kbd>&lt;SOH&gt;</kbd> ou{' '}
+          <kbd>&lt;0x1B&gt;</kbd>. Os acentos dependem da codificação dos bytes: em UTF-8 sem{' '}
           <code>^CI28</code>, uma Zebra imprime os acentos errados, e a prévia mostra isso.
         </p>
-        <SettingsForm value={opts} onChange={setOpts} compact />
-        <label className="field">
-          <span>Codificação dos bytes enviados</span>
-          <select value={encoding} onChange={(e) => setEncoding(e.target.value as ByteEncoding)}>
-            {(Object.keys(ENCODING_LABELS) as ByteEncoding[]).map((k) => (
-              <option key={k} value={k}>
-                {ENCODING_LABELS[k]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button className="button primary" onClick={save} disabled={saving}>
-          Imprimir (salvar no histórico)
-        </button>
-      </div>
-      <div className="editor-right">
+        <div className="editor-options">
+          <SettingsForm value={opts} onChange={setOpts} />
+          <label className="field">
+            <span>Codificação dos bytes enviados</span>
+            <select value={encoding} onChange={(e) => setEncoding(e.target.value as ByteEncoding)}>
+              {(Object.keys(ENCODING_LABELS) as ByteEncoding[]).map((k) => (
+                <option key={k} value={k}>
+                  {ENCODING_LABELS[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="editor-submit">
+          <button className="button primary" onClick={save} disabled={saving}>
+            <Printer {...ICON} />
+            Imprimir
+          </button>
+          <span className="hint">Salva no histórico, como uma impressão recebida</span>
+        </div>
+      </section>
+
+      <section className="editor-preview" aria-live="polite">
         {error && <p className="message error">{error}</p>}
-        {preview && (
-          <>
-            <p className="muted small">
-              Linguagem interpretada: {LANGUAGE_LABELS[preview.language]}
-            </p>
-            {preview.warnings.length > 0 && (
-              <div className="warnings">
-                <ul>
-                  {preview.warnings.map((w) => (
-                    <li key={w}>{w}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {preview.pages.map((page, i) => (
-              <LabelView
-                key={i}
-                src={page.png}
-                {...page}
-                zoom={zoom}
-                pxPerMm={pxPerMm}
-                caption={`${page.widthMm} × ${page.heightMm} mm · ${page.widthDots} × ${page.heightDots} pontos`}
-              />
-            ))}
-          </>
+        {preview && preview.warnings.length > 0 && (
+          <div className="warnings">
+            <TriangleAlert {...ICON} />
+            <ul>
+              {preview.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </div>
         )}
-      </div>
+        {preview?.pages.map((page, i) => (
+          <LabelView
+            key={i}
+            src={page.png}
+            {...page}
+            zoom={zoom}
+            pxPerMm={pxPerMm}
+            tall
+            caption={
+              <>
+                <span>{LANGUAGE_SHORT[preview.language]}</span>
+                <span>{formatSize(page.widthMm, page.heightMm)}</span>
+                <span>
+                  {page.widthDots} × {page.heightDots} pontos
+                </span>
+                <span>{opts.dpi} dpi</span>
+                {page.copies > 1 && <span>{page.copies} cópias</span>}
+              </>
+            }
+          />
+        ))}
+        {preview && preview.pages.length === 0 && (
+          <p className="muted empty-pages">Nenhuma etiqueta foi gerada com esse código.</p>
+        )}
+      </section>
     </div>
   );
 }

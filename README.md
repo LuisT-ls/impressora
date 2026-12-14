@@ -55,13 +55,18 @@ journalctl --user -u impressora-virtual -f
 
 ## Interface web
 
-- **Impressões:** histórico ao vivo. Cada nova impressão abre sozinha.
+- **Impressões:** histórico ao vivo, com a miniatura de cada etiqueta. Cada nova impressão abre
+  sozinha e sai da "boca" da impressora, sobre o liner, com réguas em milímetros.
 - **Visualização:** "Ajustar" (cabe na tela), "Tamanho real" (milímetros reais; calibre com um
-  cartão de crédito em _Configurar_) e "1 ponto = 1 pixel" (cada ponto da cabeça térmica).
+  cartão de crédito no botão de ajustes, no canto direito) e "1 ponto = 1 pixel" (cada ponto da
+  cabeça térmica).
 - **Ver com outra configuração:** renderiza a mesma impressão com outra linguagem, resolução ou tamanho.
 - **Imprimir de verdade:** envia os bytes originais para uma impressora do CUPS (ex.: a Argox),
   para comparar a prévia com o papel.
 - **Editor:** escreva ou cole o código e veja o resultado enquanto digita.
+
+O visual segue o método [unslop](https://github.com/heydamir/unslop), de Damir Sokolovsky
+(CC BY 4.0): interface em grafite, fontes IBM Plex e a cor só na etiqueta.
 
 ## Usar com a IA (MCP)
 
