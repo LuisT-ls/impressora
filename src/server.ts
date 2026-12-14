@@ -48,6 +48,8 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     app.log.info({ signal }, 'Encerrando');
     raw?.close();
     void app.close().then(() => process.exit(0));
+    // Se alguma conexão ainda segurar o processo, sai assim mesmo.
+    setTimeout(() => process.exit(0), 5000).unref();
   });
 }
 
