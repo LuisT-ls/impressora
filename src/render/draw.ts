@@ -15,13 +15,34 @@ import type {
 /** Limite de segurança para não alocar imagens gigantes por engano (ex.: 600 dpi, 1 metro). */
 const MAX_DIMENSION = 12_000;
 
+/** Folga máxima desenhada em volta da etiqueta para medir o que passa da borda. */
+const MAX_OVERFLOW_PAD = 800;
+
+export interface Sides {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface RenderedLabel {
   png: Buffer;
   width: number;
   height: number;
+  /** Papel em branco entre o desenho e cada borda, em pontos; null se nada foi impresso. */
+  margins: Sides | null;
+  /** Quanto o desenho passa de cada borda e seria cortado pela impressora, em pontos. */
+  overflow: Sides;
 }
 
 type Ctx = SKRSContext2D;
+
+/**
+ * Onde fica o canto da etiqueta dentro do canvas. O desenho é feito com uma folga em
+ * volta, para descobrir o que passa da borda; os itens usam transformações absolutas,
+ * então todas elas somam esse deslocamento.
+ */
+let origin = 0;
 
 function setPaint(ctx: Ctx, color: 'B' | 'W', reverse: boolean) {
   if (reverse) {
@@ -63,7 +84,7 @@ function place(
     tx = x - ax;
     ty = y - ay;
   }
-  ctx.setTransform(cos, sin, -sin, cos, tx, ty);
+  ctx.setTransform(cos, sin, -sin, cos, tx + origin, ty + origin);
 }
 
 // ---------- Texto ----------
@@ -235,7 +256,7 @@ function drawMatrix(ctx: Ctx, item: MatrixBarcodeItem) {
 }
 
 function drawItem(ctx: Ctx, item: LabelItem) {
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, origin, origin);
   ctx.beginPath();
   switch (item.kind) {
     case 'text':
@@ -330,22 +351,100 @@ function threshold(ctx: Ctx, width: number, height: number) {
   ctx.putImageData(img, 0, 0);
 }
 
+/** Mede a tinta: o que ficou dentro da etiqueta (margens) e o que passou da borda. */
+function measureInk(
+  ctx: Ctx,
+  pad: number,
+  width: number,
+  height: number,
+): Pick<RenderedLabel, 'margins' | 'overflow'> {
+  const fullW = width + 2 * pad;
+  const fullH = height + 2 * pad;
+  const d = ctx.getImageData(0, 0, fullW, fullH).data;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -1;
+  let maxY = -1;
+  let inMinX = Infinity;
+  let inMinY = Infinity;
+  let inMaxX = -1;
+  let inMaxY = -1;
+  for (let y = 0; y < fullH; y++) {
+    const row = y * fullW * 4;
+    const insideY = y >= pad && y < pad + height;
+    for (let x = 0; x < fullW; x++) {
+      if (d[row + x * 4] !== 0) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (insideY && x >= pad && x < pad + width) {
+        if (x < inMinX) inMinX = x;
+        if (x > inMaxX) inMaxX = x;
+        if (y < inMinY) inMinY = y;
+        if (y > inMaxY) inMaxY = y;
+      }
+    }
+  }
+  const overflow: Sides =
+    maxX < 0
+      ? { top: 0, right: 0, bottom: 0, left: 0 }
+      : {
+          top: Math.max(0, pad - minY),
+          right: Math.max(0, maxX + 1 - (pad + width)),
+          bottom: Math.max(0, maxY + 1 - (pad + height)),
+          left: Math.max(0, pad - minX),
+        };
+  const margins: Sides | null =
+    inMaxX < 0
+      ? null
+      : {
+          top: inMinY - pad,
+          right: pad + width - 1 - inMaxX,
+          bottom: pad + height - 1 - inMaxY,
+          left: inMinX - pad,
+        };
+  return { margins, overflow };
+}
+
+const flip = (s: Sides): Sides => ({
+  top: s.bottom,
+  right: s.left,
+  bottom: s.top,
+  left: s.right,
+});
+
 export function renderLabel(doc: LabelDoc): RenderedLabel {
   ensureFonts();
   const width = Math.min(Math.max(1, Math.round(doc.widthDots)), MAX_DIMENSION);
   const height = Math.min(Math.max(1, Math.round(doc.heightDots)), MAX_DIMENSION);
+  // Desenha com folga em volta para saber o que a impressora cortaria.
+  const pad = Math.min(MAX_OVERFLOW_PAD, Math.max(width, height));
+  const full = createCanvas(width + 2 * pad, height + 2 * pad);
+  const fctx = full.getContext('2d');
+  fctx.fillStyle = '#fff';
+  fctx.fillRect(0, 0, full.width, full.height);
+  origin = pad;
+  try {
+    for (const item of doc.items) drawItem(fctx, item);
+  } finally {
+    origin = 0;
+  }
+  threshold(fctx, full.width, full.height);
+  const ink = measureInk(fctx, pad, width, height);
+
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, width, height);
-  for (const item of doc.items) drawItem(ctx, item);
-  threshold(ctx, width, height);
-
-  if (!doc.rotate180) return { png: canvas.toBuffer('image/png'), width, height };
-  const rotated = createCanvas(width, height);
-  const rctx = rotated.getContext('2d');
-  rctx.translate(width, height);
-  rctx.rotate(Math.PI);
-  rctx.drawImage(canvas, 0, 0);
-  return { png: rotated.toBuffer('image/png'), width, height };
+  if (doc.rotate180) {
+    ctx.translate(width, height);
+    ctx.rotate(Math.PI);
+  }
+  ctx.drawImage(full, pad, pad, width, height, 0, 0, width, height);
+  return {
+    png: canvas.toBuffer('image/png'),
+    width,
+    height,
+    margins: ink.margins && doc.rotate180 ? flip(ink.margins) : ink.margins,
+    overflow: doc.rotate180 ? flip(ink.overflow) : ink.overflow,
+  };
 }

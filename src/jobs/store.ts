@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NotFoundError } from '../errors.js';
-import { renderJob, type Language } from '../render/index.js';
+import { renderJob, type Language, type SidesMm } from '../render/index.js';
 import type { Settings } from './settings.js';
 
 export type JobSource = 'porta-raw' | 'api' | 'mcp' | 'editor';
@@ -14,6 +14,10 @@ export interface JobPage {
   widthMm: number;
   heightMm: number;
   copies: number;
+  /** Papel em branco até cada borda (ausente em impressões antigas). */
+  marginsMm?: SidesMm | null;
+  /** Quanto o desenho passa de cada borda (ausente em impressões antigas). */
+  overflowMm?: SidesMm;
 }
 
 export interface Job {

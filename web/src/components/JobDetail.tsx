@@ -113,11 +113,7 @@ export function JobDetail({ job, zoom, pxPerMm, onDeleted }: Props) {
         <div className="warnings" role="status">
           <TriangleAlert {...ICON} />
           <div>
-            <p>
-              {job.warnings.length === 1
-                ? '1 comando não foi interpretado'
-                : `${job.warnings.length} comandos não foram interpretados`}
-            </p>
+            <p>{job.warnings.length === 1 ? '1 aviso' : `${job.warnings.length} avisos`}</p>
             <ul>
               {job.warnings.map((w) => (
                 <li key={w}>{w}</li>
@@ -135,6 +131,7 @@ export function JobDetail({ job, zoom, pxPerMm, onDeleted }: Props) {
             {...page}
             zoom={zoom}
             pxPerMm={pxPerMm}
+            margins={page.marginsMm}
             alt={`Etiqueta ${i + 1} de ${jobTitle(job)}`}
             caption={
               <>

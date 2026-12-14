@@ -74,7 +74,7 @@ O servidor MCP (`dist/mcp.js`) oferece as ferramentas:
 
 | Ferramenta                | O que faz                                                          |
 | ------------------------- | ------------------------------------------------------------------ |
-| `imprimir_etiqueta`       | Imprime um código e devolve a imagem da etiqueta + avisos          |
+| `imprimir_etiqueta`       | Imprime um código e devolve imagem, tamanho, margens e avisos      |
 | `listar_impressoes`       | Lista as últimas impressões (OneHealth, API, IA)                   |
 | `ver_impressao`           | Mostra imagem, avisos e código de uma impressão (`id` ou `ultima`) |
 | `configuracao_impressora` | Mostra linguagem, dpi e tamanho padrão configurados                |
@@ -99,6 +99,10 @@ No **Claude Desktop**, adicione em `claude_desktop_config.json`:
 O servidor da impressora virtual precisa estar rodando para a impressão aparecer na interface.
 Se não estiver, o MCP renderiza sozinho e avisa.
 
+Para usar a impressora virtual a partir de outro projeto (o repositório do OneHealth, por
+exemplo), com o fluxo de conferência de cada rótulo e um texto pronto para colar no outro chat,
+veja [docs/integracao-ia.md](docs/integracao-ia.md).
+
 ## API
 
 | Método    | Rota                         | Descrição                                                           |
@@ -118,6 +122,10 @@ Se não estiver, o MCP renderiza sozinho e avisa.
 Opções de `POST /api/jobs` e `/api/render`: `language` (`auto`, `zpl`, `ppla`, `pplb`), `dpi`
 (152, 203, 300, 600), `widthMm`, `heightMm`, `name` e, no JSON, `encoding` (`utf8`, `cp850`,
 `cp1252`, `latin1`): como o texto vira bytes, o que define como os acentos saem.
+
+Cada página da resposta traz `marginsMm` (papel em branco até cada borda) e `overflowMm` (quanto
+o desenho passa da borda e seria cortado), em mm, com `top`, `right`, `bottom` e `left`. O que
+passa da borda também vira aviso.
 
 ```bash
 curl -X POST http://127.0.0.1:9180/api/jobs -H 'content-type: application/json' \
