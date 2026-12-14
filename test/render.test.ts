@@ -1,0 +1,160 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  autoCode128Tokens,
+  code128Widths,
+  code39Widths,
+  encodeCode128Tokens,
+  interleaved2of5Widths,
+  totalWidth,
+} from '../src/render/barcode/linear.js';
+import { detectLanguage } from '../src/render/detect.js';
+import { decodeBytes, encodeString } from '../src/render/encoding.js';
+import { renderJob } from '../src/render/index.js';
+import { parsePpla } from '../src/render/languages/ppla.js';
+import { parsePplb } from '../src/render/languages/pplb.js';
+import { decodeZplHex, parseZpl } from '../src/render/languages/zpl.js';
+
+const opts = { dpi: 203, widthDots: 800, heightDots: 400 };
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
+
+describe('Code 128', () => {
+  it('usa o subconjunto C para números e calcula o dígito verificador', () => {
+    const { codewords } = encodeCode128Tokens(autoCode128Tokens('123456'));
+    expect(codewords).toEqual([105, 12, 34, 56]);
+    // start + 3 dados + check (11 módulos cada) + stop (13)
+    expect(totalWidth(code128Widths(codewords))).toBe(11 * 5 + 13);
+  });
+
+  it('no modo N do ZPL começa no subconjunto B sem código de início', () => {
+    const r = parseZpl('^XA^BY1^FO0,0^BCN,10,N^FD12^FS^XZ', opts);
+    const item = r.labels[0]!.items[0]!;
+    expect(item.kind).toBe('linear');
+    // Start B, "1", "2", check, stop
+    expect(totalWidth((item as { widths: number[] }).widths)).toBe(11 * 4 + 13);
+  });
+
+  it('respeita >; (início em C) no ZPL', () => {
+    const r = parseZpl('^XA^BY2^FO0,0^BCN,10,N^FD>;1234^FS^XZ', opts);
+    const item = r.labels[0]!.items[0] as { widths: number[] };
+    expect(totalWidth(item.widths)).toBe((11 * 4 + 13) * 2);
+  });
+});
+
+describe('Code 39 e 2 de 5', () => {
+  it('aplica a razão larga/estreita', () => {
+    // *A*: 3 caracteres de 9 elementos (3 largos cada) + 2 espaços entre caracteres.
+    expect(totalWidth(code39Widths('A', 2, 6))).toBe(3 * (6 * 2 + 3 * 6) + 2 * 2);
+  });
+
+  it('completa o I2of5 com zero à esquerda', () => {
+    expect(interleaved2of5Widths('123', 1, 3)).toEqual(interleaved2of5Widths('0123', 1, 3));
+  });
+});
+
+describe('ZPL', () => {
+  it('decodifica ^GF com compressão ASCII', () => {
+    // 2 bytes por linha: "FF00" e depois ":" (repete a linha anterior).
+    const bytes = decodeZplHex('FF00:', 2, 4);
+    expect([...bytes]).toEqual([0xff, 0x00, 0xff, 0x00]);
+    expect([...decodeZplHex('J0', 2, 2)]).toEqual([0x00, 0x00]);
+    expect([...decodeZplHex(',!', 1, 2)]).toEqual([0x00, 0xff]);
+  });
+
+  it('usa ^PW/^LL, ^LH e ^PQ', () => {
+    const r = parseZpl('^XA^PW400^LL200^LH10,20^FO5,5^A0N,20,20^FDx^FS^PQ3^XZ', opts);
+    const label = r.labels[0]!;
+    expect(label).toMatchObject({ widthDots: 400, heightDots: 200, copies: 3 });
+    expect(label.items[0]).toMatchObject({ kind: 'text', x: 15, y: 25 });
+  });
+
+  it('respeita a página de código (^CI28 = UTF-8; padrão = CP850)', () => {
+    const utf8 = encodeString('Ação', 'utf8').toString('latin1');
+    const a = parseZpl(`^XA^CI28^FO0,0^FD${utf8}^FS^XZ`, opts).labels[0]!.items[0] as {
+      text: string;
+    };
+    expect(a.text).toBe('Ação');
+    const cp850 = encodeString('Ação', 'cp850').toString('latin1');
+    const b = parseZpl(`^XA^FO0,0^FD${cp850}^FS^XZ`, opts).labels[0]!.items[0] as { text: string };
+    expect(b.text).toBe('Ação');
+  });
+
+  it('decodifica ^FH', () => {
+    const r = parseZpl('^XA^FO0,0^FH^FD_41_42^FS^XZ', opts);
+    expect(r.labels[0]!.items[0]).toMatchObject({ text: 'AB' });
+  });
+
+  it('avisa sobre comandos não suportados', () => {
+    expect(parseZpl('^XA^ZZZ^XZ', opts).warnings).toEqual([]);
+    expect(parseZpl('^XA^QQ1^XZ', opts).warnings[0]).toMatch(/\^QQ/);
+  });
+});
+
+describe('PPLB / EPL', () => {
+  it('lê q/Q, textos e códigos', () => {
+    const r = parsePplb(fixture('exemplo.pplb').toString('latin1'), opts);
+    expect(r.warnings).toEqual([]);
+    expect(r.labels[0]).toMatchObject({ widthDots: 812, heightDots: 406, copies: 1 });
+    expect(r.labels[0]!.items.map((i) => i.kind)).toContain('matrix');
+  });
+
+  it('imagens GW: bit 0 = ponto preto', () => {
+    const data = Buffer.concat([
+      Buffer.from('N\nGW0,0,1,2,', 'latin1'),
+      Buffer.from([0x0f, 0xff]),
+      Buffer.from('\nP1\n'),
+    ]);
+    const item = parsePplb(data.toString('latin1'), opts).labels[0]!.items[0] as {
+      pixels: Uint8Array;
+    };
+    expect([...item.pixels.slice(0, 8)]).toEqual([1, 1, 1, 1, 0, 0, 0, 0]);
+    expect([...item.pixels.slice(8)].every((p) => p === 0)).toBe(true);
+  });
+});
+
+describe('PPLA', () => {
+  it('converte linha/coluna (origem embaixo) para coordenadas da imagem', () => {
+    const r = parsePpla('\u0002L\r\nD11\r\n121100000500010Oi\r\nE\r\n', opts);
+    const item = r.labels[0]!.items[0]!;
+    // coluna 0010 = 0,10" = 20,3 pontos; linha 0050 = 0,50" a partir de baixo.
+    expect(item).toMatchObject({ kind: 'text', text: 'Oi' });
+    expect((item as { x: number }).x).toBeCloseTo(20.3, 1);
+    expect((item as { y: number }).y).toBeCloseTo(400 - 101.5, 1);
+  });
+
+  it('lê o exemplo sem avisos', () => {
+    const r = parsePpla(fixture('exemplo.ppla').toString('latin1'), opts);
+    expect(r.warnings).toEqual([]);
+    expect(r.labels).toHaveLength(1);
+  });
+});
+
+describe('detecção e renderização', () => {
+  it('detecta a linguagem pelo conteúdo', () => {
+    expect(detectLanguage(fixture('exemplo.zpl').toString('latin1'))).toBe('zpl');
+    expect(detectLanguage(fixture('exemplo.ppla').toString('latin1'))).toBe('ppla');
+    expect(detectLanguage(fixture('exemplo.pplb').toString('latin1'))).toBe('pplb');
+    expect(detectLanguage('olá')).toBeNull();
+  });
+
+  it('gera PNG do tamanho da etiqueta na resolução escolhida', () => {
+    const r = renderJob(Buffer.from('^XA^FO10,10^GB100,50,3^FS^XZ'), {
+      language: 'auto',
+      dpi: 300,
+      widthMm: 50,
+      heightMm: 30,
+    });
+    expect(r.pages[0]).toMatchObject({
+      widthDots: 591,
+      heightDots: 354,
+      widthMm: 50,
+      heightMm: 30,
+    });
+    expect(r.pages[0]!.png.subarray(1, 4).toString()).toBe('PNG');
+  });
+
+  it('converte entre páginas de código', () => {
+    expect(decodeBytes(encodeString('çãé', 'cp850'), 'cp850')).toBe('çãé');
+    expect(decodeBytes(encodeString('çãé', 'cp1252'), 'cp1252')).toBe('çãé');
+  });
+});

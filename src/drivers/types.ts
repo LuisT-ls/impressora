@@ -17,6 +17,8 @@ export interface PrintJob {
 export interface PrintOptions {
   copies?: number;
   title?: string;
+  /** Envia os bytes sem conversão (comandos ZPL/PPLA/PPLB direto para a impressora). */
+  raw?: boolean;
 }
 
 /**

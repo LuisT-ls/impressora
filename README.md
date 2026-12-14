@@ -1,94 +1,186 @@
-# impressora
+# Impressora Virtual de Etiquetas
 
-Serviço local em Node.js + TypeScript que expõe uma API HTTP para listar impressoras,
-enviar arquivos para impressão e acompanhar ou cancelar trabalhos. No Linux e no macOS
-ele usa o CUPS (`lp`, `lpstat`, `cancel`); para desenvolvimento há um driver simulado,
-em memória, que não precisa de impressora.
+Uma impressora de etiquetas que não gasta papel. Ela recebe os comandos que iriam para uma
+impressora térmica (**ZPL**, **PPLA** ou **PPLB/EPL**) e mostra na tela como a etiqueta
+sairia no papel: tamanho real em milímetros, resolução da cabeça (203, 300 ou 600 dpi),
+fontes, códigos de barras, QR Codes, caixas e imagens.
 
-## Requisitos
+Serve para testar rótulos em linguagens de impressoras que você não tem, por exemplo
+modelos ZPL sem ter uma Zebra.
 
-- Node.js 22 ou mais recente
-- CUPS instalado, para usar impressoras reais (no Debian/Ubuntu: `sudo apt install cups-client`)
+## Como as impressões chegam
 
-## Como rodar
-
-```bash
-npm install
-cp .env.example .env   # ajuste as variáveis se quiser
-npm run dev            # servidor com recarga automática em http://127.0.0.1:3000
+```
+OneHealth (Wine) ──► fila "Etiquetas-Virtual" (CUPS) ──┐
+Qualquer programa ──► TCP 127.0.0.1:9100 (RAW) ────────┤
+Scripts / testes ──► POST /api/jobs ───────────────────┼──► renderização ──► interface web (ao vivo)
+IA (Claude etc.) ──► MCP "imprimir_etiqueta" ───────────┘                └─► imagem de volta para a IA
 ```
 
-Para produção:
+- **Porta RAW 9100:** a mesma porta das impressoras de rede. Cada conexão TCP é uma impressão.
+- **Fila do CUPS:** uma fila "raw" que repassa os bytes para a porta 9100. O Wine lista as
+  filas do CUPS, então programas Windows (como o OneHealth) imprimem nela normalmente.
+- **API HTTP** e **servidor MCP**, para automação e para a IA.
+
+## Instalação no Ubuntu
+
+Requisitos: Node.js 22+ e CUPS (`sudo apt install cups`).
 
 ```bash
-npm run build
-npm start
+git clone https://github.com/LuisT-ls/impressora.git
+cd impressora
+./scripts/instalar-ubuntu.sh
 ```
 
-## Configuração
+O script compila o projeto, cria o serviço `impressora-virtual` (systemd do usuário, sobe no
+login) e cria a fila **Etiquetas-Virtual** no CUPS. Depois:
 
-Variáveis de ambiente (veja `.env.example`):
+- abra http://127.0.0.1:9180;
+- no OneHealth, escolha a impressora **Etiquetas-Virtual** (se não aparecer, reinicie o OneHealth);
+- teste pelo terminal:
 
-| Variável         | Padrão      | Descrição                                                      |
-| ---------------- | ----------- | -------------------------------------------------------------- |
-| `HOST`           | `127.0.0.1` | Endereço em que o servidor escuta                              |
-| `PORT`           | `3000`      | Porta HTTP                                                     |
-| `LOG_LEVEL`      | `info`      | `fatal`, `error`, `warn`, `info`, `debug`, `trace` ou `silent` |
-| `PRINTER_DRIVER` | `cups`      | `cups` (impressoras reais) ou `mock` (simulado)                |
-| `MAX_UPLOAD_MB`  | `20`        | Tamanho máximo do arquivo enviado                              |
+```bash
+printf '^XA^FO50,50^A0N,40,40^FDTeste^FS^XZ' | lp -d Etiquetas-Virtual -o raw
+```
+
+Comandos úteis do serviço:
+
+```bash
+systemctl --user status impressora-virtual
+```
+
+```bash
+journalctl --user -u impressora-virtual -f
+```
+
+## Interface web
+
+- **Impressões:** histórico ao vivo. Cada nova impressão abre sozinha.
+- **Visualização:** "Ajustar" (cabe na tela), "Tamanho real" (milímetros reais; calibre com um
+  cartão de crédito em _Configurar_) e "1 ponto = 1 pixel" (cada ponto da cabeça térmica).
+- **Ver com outra configuração:** renderiza a mesma impressão com outra linguagem, resolução ou tamanho.
+- **Imprimir de verdade:** envia os bytes originais para uma impressora do CUPS (ex.: a Argox),
+  para comparar a prévia com o papel.
+- **Editor:** escreva ou cole o código e veja o resultado enquanto digita.
+
+## Usar com a IA (MCP)
+
+O servidor MCP (`dist/mcp.js`) oferece as ferramentas:
+
+| Ferramenta                | O que faz                                                          |
+| ------------------------- | ------------------------------------------------------------------ |
+| `imprimir_etiqueta`       | Imprime um código e devolve a imagem da etiqueta + avisos          |
+| `listar_impressoes`       | Lista as últimas impressões (OneHealth, API, IA)                   |
+| `ver_impressao`           | Mostra imagem, avisos e código de uma impressão (`id` ou `ultima`) |
+| `configuracao_impressora` | Mostra linguagem, dpi e tamanho padrão configurados                |
+
+No **Claude Code**, dentro desta pasta o arquivo `.mcp.json` já registra o servidor. Para usar em
+outro projeto:
+
+```bash
+claude mcp add impressora-virtual -- node /caminho/para/impressora/dist/mcp.js
+```
+
+No **Claude Desktop**, adicione em `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "impressora-virtual": { "command": "node", "args": ["/caminho/para/impressora/dist/mcp.js"] }
+  }
+}
+```
+
+O servidor da impressora virtual precisa estar rodando para a impressão aparecer na interface.
+Se não estiver, o MCP renderiza sozinho e avisa.
 
 ## API
 
-| Método   | Rota                   | Descrição                                                  |
-| -------- | ---------------------- | ---------------------------------------------------------- |
-| `GET`    | `/health`              | Verifica se o serviço está no ar                           |
-| `GET`    | `/printers`            | Lista as impressoras e seus status                         |
-| `GET`    | `/printers/:name`      | Detalhes de uma impressora                                 |
-| `POST`   | `/printers/:name/jobs` | Envia um arquivo (multipart, campo `file`) para impressão  |
-| `GET`    | `/jobs?printer=:name`  | Lista os trabalhos na fila (filtro de impressora opcional) |
-| `DELETE` | `/jobs/:id`            | Cancela um trabalho                                        |
+| Método    | Rota                         | Descrição                                                           |
+| --------- | ---------------------------- | ------------------------------------------------------------------- |
+| `POST`    | `/api/jobs`                  | Nova impressão: JSON `{"code": "..."}` ou bytes crus (`text/plain`) |
+| `POST`    | `/api/render`                | Só renderiza (não salva); devolve PNGs em base64                    |
+| `GET`     | `/api/jobs`                  | Histórico                                                           |
+| `GET`     | `/api/jobs/:id`              | Detalhes + código recebido                                          |
+| `GET`     | `/api/jobs/:id/pages/:n.png` | Imagem da etiqueta `n`                                              |
+| `GET`     | `/api/jobs/:id/raw`          | Bytes originais                                                     |
+| `POST`    | `/api/jobs/:id/render`       | Renderiza de novo com outra `language`/`dpi`/`widthMm`/`heightMm`   |
+| `POST`    | `/api/jobs/:id/forward`      | Envia para uma impressora real do CUPS: `{"printer": "Argox"}`      |
+| `DELETE`  | `/api/jobs/:id`, `/api/jobs` | Apaga uma ou todas                                                  |
+| `GET/PUT` | `/api/settings`              | Linguagem, dpi e tamanho padrão da impressora virtual               |
+| `GET`     | `/api/events`                | Eventos ao vivo (Server-Sent Events)                                |
 
-Opções de impressão vão na querystring: `copies` (1 a 999) e `title`.
+Opções de `POST /api/jobs` e `/api/render`: `language` (`auto`, `zpl`, `ppla`, `pplb`), `dpi`
+(152, 203, 300, 600), `widthMm`, `heightMm`, `name` e, no JSON, `encoding` (`utf8`, `cp850`,
+`cp1252`, `latin1`): como o texto vira bytes, o que define como os acentos saem.
 
 ```bash
-curl http://127.0.0.1:3000/printers
-curl -F file=@documento.pdf "http://127.0.0.1:3000/printers/HP_LaserJet/jobs?copies=2"
-curl -X DELETE http://127.0.0.1:3000/jobs/HP_LaserJet-12
+curl -X POST http://127.0.0.1:9180/api/jobs -H 'content-type: application/json' \
+  -d '{"code": "^XA^CI28^FO40,40^A0N,40,40^FDOlá^FS^XZ", "dpi": 203, "widthMm": 60, "heightMm": 40}'
 ```
 
-## Scripts
+## O que cada linguagem suporta
 
-| Script              | O que faz                                            |
-| ------------------- | ---------------------------------------------------- |
-| `npm run dev`       | Servidor em modo desenvolvimento (tsx watch)         |
-| `npm run build`     | Compila para `dist/`                                 |
-| `npm start`         | Roda a versão compilada                              |
-| `npm test`          | Testes (Vitest)                                      |
-| `npm run lint`      | ESLint                                               |
-| `npm run format`    | Formata com Prettier                                 |
-| `npm run typecheck` | Verificação de tipos                                 |
-| `npm run check`     | typecheck + lint + formatação + testes (igual ao CI) |
+**ZPL:** `^XA/^XZ`, `^FO`, `^FT`, `^FD`, `^FS`, `^FH`, `^FR`, `^FB`, `^TB`, `^A` (fonte 0 e
+A–H), `^CF`, `^FW`, `^CI` (UTF-8, CP850, CP1252), `^LH`, `^LT`, `^LS`, `^PW`, `^LL`, `^PO`,
+`^PQ`, `^LR`, `^BY`, `^GB` (com cantos arredondados), `^GC`, `^GE`, `^GD`, `^GF` (ASCII
+comprimido, `:Z64:`, `:B64:`), `~DG` + `^XG`/`^IM`; códigos `^BC` (modos N, A, U, D e códigos de
+invocação `>;` `>:` `>5`...), `^B3`, `^B2`, `^BE`, `^B8`, `^BU`, `^B9`, `^BA`, `^BK`, `^BQ`,
+`^BX`, `^B7`, `^BO`. Comandos de configuração da impressora são ignorados sem aviso.
 
-## Estrutura
+**PPLB / EPL:** `N`, `q`, `Q`, `R`, `I`, `A` (fontes 1–5, multiplicadores, reverso), `B`
+(Code 128 auto/A/B/C/UCC, Code 39, Code 93, 2 de 5, Codabar, EAN-13, EAN-8, UPC-A, UPC-E),
+`b` (QR, DataMatrix, PDF417, Aztec), `LO`, `LE`, `LW`, `LS`, `X`, `GW`, `P`.
+
+**PPLA:** `<STX>L`, `<STX>m/n`, `<STX>c`, `D`, `Q`, `R`, `C`, `E`; registros de texto (fontes
+0–8 e fonte suave 9), códigos de barras (Code 39, Code 128, UCC/EAN-128, 2 de 5, EAN, UPC,
+Code 93, Codabar, QR `W1D`, DataMatrix `W1c`, PDF417) e linhas/caixas (`X`).
+
+Comandos não suportados aparecem como **avisos** na interface e na resposta da IA.
+
+### Limitações conhecidas
+
+- **Fontes:** as fontes internas das impressoras são proprietárias (ex.: a CG Triumvirate da
+  Zebra). Usamos Roboto Condensed (escalável) e Roboto Mono (matriz fixa), então a largura dos
+  textos pode variar um pouco. Posições, caixas e códigos de barras saem no ponto exato.
+- **PPLA:** a tabela de fontes 0–8, a origem (canto inferior esquerdo) e o formato dos códigos
+  2D ainda precisam ser conferidos com impressões reais na Argox (`src/render/languages/ppla.ts`,
+  valores marcados com CALIBRAR).
+- Ainda não suportados: formatos armazenados (`^DF`/`^XF`, `FK`), contadores e variáveis,
+  imagens PCX/BMP do PPLA, MaxiCode.
+
+## Desenvolvimento
+
+```bash
+npm install
+npm run dev
+```
+
+`npm run dev` sobe a API (porta 9180, RAW 9100) e a interface com recarga em http://127.0.0.1:5173.
+
+| Script          | O que faz                                            |
+| --------------- | ---------------------------------------------------- |
+| `npm run dev`   | API + interface em modo desenvolvimento              |
+| `npm run build` | Compila servidor (`dist/`) e interface (`dist/web/`) |
+| `npm start`     | Roda a versão compilada                              |
+| `npm run mcp`   | Roda o servidor MCP (stdio)                          |
+| `npm run check` | Tipos, lint, formatação e testes (igual ao CI)       |
 
 ```
 src/
-  server.ts          ponto de entrada: lê a configuração e sobe o servidor
-  app.ts             monta a aplicação Fastify (usado também nos testes)
-  config.ts          variáveis de ambiente validadas com zod
-  errors.ts          erros com código HTTP
-  routes/printers.ts rotas de impressoras e trabalhos
-  drivers/
-    types.ts         interface PrinterDriver
-    cups.ts          driver real (lp/lpstat/cancel)
-    mock.ts          driver em memória
-test/                testes com Vitest
+  server.ts            sobe a API, a interface e a porta RAW
+  raw-server.ts        impressora virtual TCP (porta 9100)
+  mcp.ts               servidor MCP para a IA
+  routes/api.ts        rotas HTTP
+  jobs/                histórico de impressões e configuração
+  render/
+    languages/         parsers ZPL, PPLA e PPLB/EPL → modelo comum (LabelDoc)
+    barcode/           codificadores de códigos de barras
+    draw.ts            desenha o LabelDoc em PNG (preto e branco, como a cabeça térmica)
+  drivers/             envio para impressoras reais via CUPS
+web/                   interface (React + Vite)
+scripts/               instalação no Ubuntu
 ```
-
-## Segurança
-
-O serviço não tem autenticação e, por padrão, escuta só em `127.0.0.1`. Antes de expô-lo
-na rede (`HOST=0.0.0.0`), adicione autenticação.
 
 ## Licença
 

@@ -1,0 +1,152 @@
+export type Language = 'zpl' | 'ppla' | 'pplb';
+export type LanguageSetting = Language | 'auto';
+
+export interface Settings {
+  language: LanguageSetting;
+  dpi: 152 | 203 | 300 | 600;
+  widthMm: number;
+  heightMm: number;
+}
+
+export interface JobPage {
+  widthDots: number;
+  heightDots: number;
+  widthMm: number;
+  heightMm: number;
+  copies: number;
+}
+
+export interface Job {
+  id: string;
+  createdAt: string;
+  source: 'porta-raw' | 'api' | 'mcp' | 'editor';
+  client?: string;
+  name?: string;
+  bytes: number;
+  language: Language;
+  settings: Settings;
+  pages: JobPage[];
+  warnings: string[];
+  links: { raw: string; pages: string[] };
+}
+
+export interface RenderPreview {
+  language: Language;
+  warnings: string[];
+  pages: (JobPage & { png: string })[];
+}
+
+export interface Printer {
+  name: string;
+  status: string;
+  isDefault: boolean;
+}
+
+export type ByteEncoding = 'utf8' | 'cp850' | 'cp1252';
+
+export const ENCODING_LABELS: Record<ByteEncoding, string> = {
+  utf8: 'UTF-8',
+  cp850: 'CP850 (DOS, padrão do PPLA e do ZPL sem ^CI28)',
+  cp1252: 'Windows-1252',
+};
+
+export const LANGUAGE_LABELS: Record<LanguageSetting, string> = {
+  auto: 'Detectar automaticamente',
+  zpl: 'ZPL (Zebra)',
+  ppla: 'PPLA (Argox)',
+  pplb: 'PPLB / EPL',
+};
+
+export const SOURCE_LABELS: Record<Job['source'], string> = {
+  'porta-raw': 'Porta RAW',
+  api: 'API',
+  mcp: 'IA (MCP)',
+  editor: 'Editor',
+};
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: init?.body ? { 'content-type': 'application/json', ...init.headers } : init?.headers,
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error ?? `Erro ${res.status}`);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+export const api = {
+  health: () => request<{ status: string; rawPort: number; jobs: number }>('/api/health'),
+  settings: () => request<Settings>('/api/settings'),
+  saveSettings: (s: Partial<Settings>) =>
+    request<Settings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) }),
+  jobs: () => request<{ jobs: Job[] }>('/api/jobs').then((r) => r.jobs),
+  job: (id: string) => request<{ job: Job; code: string; encoding: string }>(`/api/jobs/${id}`),
+  createJob: (
+    body: {
+      code: string;
+      name?: string;
+      source?: 'editor';
+      encoding?: ByteEncoding;
+    } & Partial<Settings>,
+  ) =>
+    request<{ job: Job }>('/api/jobs', { method: 'POST', body: JSON.stringify(body) }).then(
+      (r) => r.job,
+    ),
+  render: (body: { code: string; encoding?: ByteEncoding } & Partial<Settings>) =>
+    request<RenderPreview>('/api/render', { method: 'POST', body: JSON.stringify(body) }),
+  rerender: (id: string, s: Partial<Settings>) =>
+    request<{ job: Job }>(`/api/jobs/${id}/render`, {
+      method: 'POST',
+      body: JSON.stringify(s),
+    }).then((r) => r.job),
+  remove: (id: string) => request<void>(`/api/jobs/${id}`, { method: 'DELETE' }),
+  clear: () => request<void>('/api/jobs', { method: 'DELETE' }),
+  printers: () => request<{ driver: string; printers: Printer[] }>('/api/printers'),
+  forward: (id: string, printer: string) =>
+    request<{ printed: { id: string } }>(`/api/jobs/${id}/forward`, {
+      method: 'POST',
+      body: JSON.stringify({ printer }),
+    }),
+};
+
+export interface LiveHandlers {
+  added: (job: Job) => void;
+  updated: (job: Job) => void;
+  removed: (id: string) => void;
+  cleared: () => void;
+  connection: (online: boolean) => void;
+}
+
+/** Recebe as impressões ao vivo. O EventSource reconecta sozinho se o servidor cair. */
+export function subscribe(h: LiveHandlers): () => void {
+  const es = new EventSource('/api/events');
+  es.addEventListener('hello', () => h.connection(true));
+  es.addEventListener('added', (e) => h.added(JSON.parse((e as MessageEvent).data) as Job));
+  es.addEventListener('updated', (e) => h.updated(JSON.parse((e as MessageEvent).data) as Job));
+  es.addEventListener('removed', (e) =>
+    h.removed((JSON.parse((e as MessageEvent).data) as { id: string }).id),
+  );
+  es.addEventListener('cleared', () => h.cleared());
+  es.onerror = () => h.connection(false);
+  return () => es.close();
+}
+
+/** Mostra caracteres de controle (STX, ESC...) de forma legível no código. */
+export function showControlChars(code: string): string {
+  const names: Record<number, string> = { 1: 'SOH', 2: 'STX', 3: 'ETX', 27: 'ESC', 0: 'NUL' };
+  return code.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, (c) => {
+    const n = c.charCodeAt(0);
+    return `<${names[n] ?? `0x${n.toString(16).padStart(2, '0')}`}>`;
+  });
+}
+
+/** Faz o caminho inverso: <STX> digitado no editor vira o byte 0x02. */
+export function parseControlChars(code: string): string {
+  const names: Record<string, number> = { SOH: 1, STX: 2, ETX: 3, ESC: 27, NUL: 0 };
+  return code.replace(/<(SOH|STX|ETX|ESC|NUL|0x[0-9a-fA-F]{2})>/g, (_, n: string) =>
+    String.fromCharCode(n.startsWith('0x') ? Number.parseInt(n.slice(2), 16) : names[n]!),
+  );
+}

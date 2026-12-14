@@ -102,6 +102,7 @@ export class CupsPrinterDriver implements PrinterDriver {
     const args = ['-d', printer];
     if (options.copies !== undefined) args.push('-n', String(options.copies));
     if (options.title !== undefined) args.push('-t', options.title);
+    if (options.raw) args.push('-o', 'raw');
     args.push('--', filePath);
 
     let stdout: string;

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "impressora-virtual": {
+      "command": "node",
+      "args": ["dist/mcp.js"],
+      "env": { "IMPRESSORA_URL": "http://127.0.0.1:9180" }
+    }
+  }
+}

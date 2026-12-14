@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Instala a impressora virtual de etiquetas no Ubuntu:
+#   1. compila o projeto;
+#   2. cria um serviço do usuário (systemd) que sobe o servidor no login;
+#   3. cria a fila "Etiquetas-Virtual" no CUPS apontando para a porta RAW.
+# O Wine enxerga as filas do CUPS, então o OneHealth passa a ver a nova impressora.
+#
+# Uso: ./scripts/instalar-ubuntu.sh            (instala tudo)
+#      ./scripts/instalar-ubuntu.sh --sem-cups  (não mexe no CUPS)
+set -euo pipefail
+
+FILA="${FILA:-Etiquetas-Virtual}"
+PORTA_RAW="${RAW_PORT:-9100}"
+PORTA_WEB="${PORT:-9180}"
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DADOS="${DATA_DIR:-$HOME/.local/share/impressora-virtual}"
+SEM_CUPS=0
+[[ "${1:-}" == "--sem-cups" ]] && SEM_CUPS=1
+
+echo "==> Verificando o Node.js"
+if ! command -v node >/dev/null || [[ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]]; then
+  echo "É preciso o Node.js 22 ou mais recente (https://nodejs.org)." >&2
+  exit 1
+fi
+NODE="$(command -v node)"
+
+echo "==> Instalando dependências e compilando"
+cd "$DIR"
+npm ci
+npm run build
+
+echo "==> Criando o serviço impressora-virtual (systemd do usuário)"
+mkdir -p "$HOME/.config/systemd/user" "$DADOS"
+cat > "$HOME/.config/systemd/user/impressora-virtual.service" <<UNIT
+[Unit]
+Description=Impressora virtual de etiquetas (ZPL, PPLA, PPLB)
+After=network.target
+
+[Service]
+WorkingDirectory=$DIR
+ExecStart=$NODE $DIR/dist/server.js
+Environment=PORT=$PORTA_WEB
+Environment=RAW_PORT=$PORTA_RAW
+Environment=DATA_DIR=$DADOS
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+UNIT
+systemctl --user daemon-reload
+systemctl --user enable --now impressora-virtual.service
+sleep 1
+systemctl --user --no-pager --lines=3 status impressora-virtual.service || true
+
+if [[ $SEM_CUPS -eq 0 ]]; then
+  echo "==> Criando a fila \"$FILA\" no CUPS (pede a senha do sudo)"
+  if ! command -v lpadmin >/dev/null; then
+    echo "CUPS não encontrado. Instale com: sudo apt install cups" >&2
+    exit 1
+  fi
+  # Fila "raw": o CUPS repassa os bytes sem converter, como faz com a Argox.
+  if ! sudo lpadmin -p "$FILA" -E -v "socket://127.0.0.1:$PORTA_RAW" -m raw \
+    -D "Impressora virtual de etiquetas" -L "Esta máquina" 2>/dev/null; then
+    # Versões novas do CUPS podem recusar "-m raw": sem modelo a fila também fica raw.
+    sudo lpadmin -p "$FILA" -E -v "socket://127.0.0.1:$PORTA_RAW" \
+      -D "Impressora virtual de etiquetas" -L "Esta máquina"
+  fi
+  sudo cupsenable "$FILA" || true
+  sudo cupsaccept "$FILA" || true
+  lpstat -v "$FILA"
+fi
+
+cat <<FIM
+
+Pronto!
+  Interface web:        http://127.0.0.1:$PORTA_WEB
+  Porta RAW:            127.0.0.1:$PORTA_RAW
+  Fila do CUPS:         $FILA
+  Teste rápido:         printf '^XA^FO50,50^A0N,40,40^FDTeste^FS^XZ' | lp -d $FILA -o raw
+
+No OneHealth (Wine), escolha a impressora "$FILA". Se ela não aparecer, feche e abra o
+OneHealth (o Wine lê as impressoras do CUPS ao iniciar).
+FIM
