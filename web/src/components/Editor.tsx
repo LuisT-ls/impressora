@@ -152,6 +152,7 @@ export function Editor({ settings, zoom, pxPerMm, onSaved }: Props) {
             {...page}
             zoom={zoom}
             pxPerMm={pxPerMm}
+            margins={page.marginsMm}
             tall
             caption={
               <>

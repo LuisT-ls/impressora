@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Sides } from '../api';
 
 export type ZoomMode = 'fit' | 'real' | 'pixels';
 
@@ -16,6 +17,32 @@ interface Props {
   alt?: string;
   /** Ocupa mais altura (no Editor a prévia é a coluna inteira). */
   tall?: boolean;
+  /** Papel em branco até cada borda, em mm; null se a etiqueta saiu em branco. */
+  margins?: Sides | null;
+}
+
+const mm = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+
+function MarginsRow({ margins }: { margins: Sides | null }) {
+  if (margins === null) {
+    return <div className="caption-row caption-quiet">Nada impresso dentro da etiqueta</div>;
+  }
+  const sides: [keyof Sides, string][] = [
+    ['top', 'em cima'],
+    ['right', 'à direita'],
+    ['bottom', 'embaixo'],
+    ['left', 'à esquerda'],
+  ];
+  return (
+    <div className="caption-row caption-quiet">
+      <span className="caption-label">Margem livre:</span>
+      {sides.map(([k, name]) => (
+        <span key={k}>
+          {mm.format(margins[k])} mm {name}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 const RULER = 24;
@@ -142,7 +169,12 @@ export function LabelView(props: Props) {
           <span className="ruler-unit">mm</span>
         </div>
       </div>
-      {props.caption && <figcaption className="stage-caption">{props.caption}</figcaption>}
+      {(props.caption || props.margins !== undefined) && (
+        <figcaption className="stage-caption">
+          {props.caption && <div className="caption-row">{props.caption}</div>}
+          {props.margins !== undefined && <MarginsRow margins={props.margins} />}
+        </figcaption>
+      )}
     </figure>
   );
 }

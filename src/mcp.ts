@@ -24,16 +24,35 @@ interface ApiJob {
   bytes: number;
   language: string;
   settings: { dpi: number; widthMm: number; heightMm: number; language: string };
-  pages: {
-    widthDots: number;
-    heightDots: number;
-    widthMm: number;
-    heightMm: number;
-    copies: number;
-  }[];
+  pages: PageInfo[];
   warnings: string[];
   links: { raw: string; pages: string[] };
 }
+
+interface Sides {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+interface PageInfo {
+  widthDots: number;
+  heightDots: number;
+  widthMm: number;
+  heightMm: number;
+  copies: number;
+  marginsMm?: Sides | null;
+  overflowMm?: Sides;
+}
+
+const mm = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+const SIDES: [keyof Sides, string][] = [
+  ['top', 'em cima'],
+  ['right', 'à direita'],
+  ['bottom', 'embaixo'],
+  ['left', 'à esquerda'],
+];
 
 /** Converte <STX>, <SOH>, <ESC>, <0x1B> escritos como texto nos bytes de controle. */
 function controlChars(code: string): string {
@@ -73,29 +92,66 @@ async function pageImages(job: ApiJob): Promise<Content[]> {
   return images;
 }
 
+function pageLines(p: PageInfo, i: number, minMarginMm?: number): string[] {
+  const lines = [
+    `Etiqueta ${i + 1}: ${mm.format(p.widthMm)} × ${mm.format(p.heightMm)} mm (${p.widthDots} × ${p.heightDots} pontos)${p.copies > 1 ? `, ${p.copies} cópias` : ''}`,
+  ];
+  if (p.marginsMm === null) {
+    lines.push('  Saiu em branco: nada foi impresso dentro da etiqueta.');
+  } else if (p.marginsMm) {
+    const m = p.marginsMm;
+    lines.push(
+      `  Margem livre: ${SIDES.map(([k, name]) => `${mm.format(m[k])} mm ${name}`).join(', ')}`,
+    );
+    if (minMarginMm !== undefined) {
+      const tight = SIDES.filter(([k]) => m[k] < minMarginMm);
+      lines.push(
+        tight.length
+          ? `  Abaixo da margem mínima de ${mm.format(minMarginMm)} mm: ${tight.map(([k, name]) => `${name} (${mm.format(m[k])} mm)`).join(', ')}`
+          : `  Respeita a margem mínima de ${mm.format(minMarginMm)} mm em todos os lados.`,
+      );
+    }
+  }
+  return lines;
+}
+
 function summary(
   job: Pick<ApiJob, 'language' | 'pages' | 'warnings'> & { settings: { dpi: number } },
   extra = '',
+  minMarginMm?: number,
 ): string {
   const lines = [
     `Linguagem interpretada: ${job.language.toUpperCase()} · ${job.settings.dpi} dpi`,
-    ...job.pages.map(
-      (p, i) =>
-        `Etiqueta ${i + 1}: ${p.widthMm} × ${p.heightMm} mm (${p.widthDots} × ${p.heightDots} pontos)${p.copies > 1 ? `, ${p.copies} cópias` : ''}`,
-    ),
+    ...job.pages.flatMap((p, i) => pageLines(p, i, minMarginMm)),
   ];
   if (job.pages.length === 0)
     lines.push('Nenhuma etiqueta foi gerada: confira o início e o fim do formato.');
   lines.push(
     job.warnings.length
       ? `Avisos:\n${job.warnings.map((w) => `- ${w}`).join('\n')}`
-      : 'Sem avisos: todos os comandos foram interpretados.',
+      : 'Sem avisos: todos os comandos foram interpretados e nada passa da borda.',
   );
   if (extra) lines.push(extra);
   return lines.join('\n');
 }
 
-const server = new McpServer({ name: 'impressora-virtual', version: '0.2.0' });
+const INSTRUCTIONS = `Impressora virtual de etiquetas térmicas (ZPL da Zebra, PPLA da Argox, PPLB/EPL). Mostra como o código sai no papel, sem impressora física.
+
+Fluxo para qualquer rótulo ou etiqueta:
+1. Gere o código exatamente como o sistema enviaria à impressora.
+2. Chame imprimir_etiqueta com a linguagem, a resolução (dpi) e o tamanho da etiqueta reais. A resolução muda o tamanho físico: o mesmo ZPL de 799 × 400 pontos mede 100 × 50 mm a 203 dpi e 67,6 × 33,9 mm a 300 dpi.
+3. Olhe a imagem devolvida e confira posição, quebras de linha, acentos, códigos de barras e QR.
+4. Leia os avisos: comandos não suportados ou ignorados e o desenho que passa da borda (seria cortado). Leia a margem livre de cada lado; passe margem_minima_mm quando houver uma margem de segurança a respeitar.
+5. Corrija e repita até não haver avisos. Use salvar: false enquanto itera e salve a versão final, que aparece na interface web para o usuário conferir.
+
+Para conferir o que outro sistema imprimiu (por exemplo, o OneHealth pela fila Etiquetas-Virtual), use listar_impressoes e ver_impressao.
+Acentos: ZPL com ^CI28 usa codificacao utf8; PPLA e ZPL sem ^CI28 usam cp850. Caracteres de controle do PPLA podem ser escritos como <STX>, <SOH> e <ESC>.
+As medidas do PPLA ainda estão sendo calibradas com a Argox real; diferenças de 1 ou 2 pontos na fonte e no código de barras são esperadas.`;
+
+const server = new McpServer(
+  { name: 'impressora-virtual', version: '0.3.0' },
+  { instructions: INSTRUCTIONS },
+);
 
 server.registerTool(
   'imprimir_etiqueta',
@@ -103,7 +159,8 @@ server.registerTool(
     title: 'Imprimir etiqueta na impressora virtual',
     description:
       'Envia o código de uma etiqueta (ZPL, PPLA ou PPLB/EPL) para a impressora virtual e devolve a imagem de como ela ' +
-      'sairia no papel, com os avisos de comandos não suportados. A impressão aparece também na interface web. ' +
+      'sairia no papel, com o tamanho em mm, a margem livre de cada lado e os avisos (comandos não suportados e ' +
+      'desenho que passa da borda). A impressão aparece também na interface web. ' +
       'Use para conferir posição, tamanho, fontes e códigos de barras antes de imprimir de verdade. ' +
       'Caracteres de controle do PPLA podem ser escritos como <STX> e <SOH>.',
     inputSchema: {
@@ -141,7 +198,21 @@ server.registerTool(
         .string()
         .max(200)
         .optional()
-        .describe('Nome para identificar a impressão no histórico'),
+        .describe(
+          'Nome para identificar a impressão no histórico, ex.: "DEM-0908 rótulo vertical"',
+        ),
+      salvar: z
+        .boolean()
+        .default(true)
+        .describe(
+          'false só renderiza, sem guardar no histórico nem aparecer na interface: use enquanto ajusta o código',
+        ),
+      margem_minima_mm: z
+        .number()
+        .min(0)
+        .max(50)
+        .optional()
+        .describe('Margem de segurança a respeitar; a resposta diz quais lados ficam abaixo dela'),
     },
   },
   async (args) => {
@@ -152,7 +223,36 @@ server.registerTool(
       widthMm: args.largura_mm,
       heightMm: args.altura_mm,
     };
+    const min = args.margem_minima_mm;
     try {
+      if (!args.salvar) {
+        const preview = await api<{
+          language: string;
+          warnings: string[];
+          pages: (PageInfo & { png: string })[];
+        }>('/api/render', {
+          method: 'POST',
+          body: JSON.stringify({ code, encoding: args.codificacao, ...options }),
+        });
+        const dpi = options.dpi ?? (await api<{ dpi: number }>('/api/settings')).dpi;
+        return {
+          content: [
+            {
+              type: 'text',
+              text: summary(
+                { ...preview, settings: { dpi } },
+                'Só renderizada: não foi salva no histórico.',
+                min,
+              ),
+            },
+            ...preview.pages.map((p) => ({
+              type: 'image' as const,
+              data: p.png.replace(/^data:image\/png;base64,/, ''),
+              mimeType: 'image/png',
+            })),
+          ],
+        };
+      }
       const { job } = await api<{ job: ApiJob }>('/api/jobs', {
         method: 'POST',
         body: JSON.stringify({
@@ -167,7 +267,7 @@ server.registerTool(
         content: [
           {
             type: 'text',
-            text: summary(job, `Impressão ${job.id} salva no histórico: ${BASE_URL}/`),
+            text: summary(job, `Impressão ${job.id} salva no histórico: ${BASE_URL}/`, min),
           },
           ...(await pageImages(job)),
         ],
@@ -194,6 +294,7 @@ server.registerTool(
             text: summary(
               { ...result, settings },
               `Atenção: o servidor da impressora virtual (${BASE_URL}) não respondeu; a etiqueta foi renderizada localmente e não aparece na interface web.`,
+              min,
             ),
           },
           ...result.pages.map((p) => ({

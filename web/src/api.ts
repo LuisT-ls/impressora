@@ -8,12 +8,21 @@ export interface Settings {
   heightMm: number;
 }
 
+export interface Sides {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface JobPage {
   widthDots: number;
   heightDots: number;
   widthMm: number;
   heightMm: number;
   copies: number;
+  /** Papel em branco até cada borda; null se saiu em branco (ausente em impressões antigas). */
+  marginsMm?: Sides | null;
 }
 
 export interface Job {

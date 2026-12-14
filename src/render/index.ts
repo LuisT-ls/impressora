@@ -1,5 +1,5 @@
 import { detectLanguage } from './detect.js';
-import { renderLabel } from './draw.js';
+import { renderLabel, type Sides } from './draw.js';
 import { parsePpla } from './languages/ppla.js';
 import { parsePplb } from './languages/pplb.js';
 import { parseZpl } from './languages/zpl.js';
@@ -23,6 +23,9 @@ export interface RenderSettings {
   heightMm: number;
 }
 
+/** Medida de cada lado da etiqueta, em milímetros. */
+export type SidesMm = Sides;
+
 export interface RenderedPage {
   png: Buffer;
   widthDots: number;
@@ -30,12 +33,33 @@ export interface RenderedPage {
   widthMm: number;
   heightMm: number;
   copies: number;
+  /** Papel em branco entre o desenho e cada borda; null se a etiqueta saiu em branco. */
+  marginsMm: SidesMm | null;
+  /** Quanto o desenho passa de cada borda (a impressora corta); tudo 0 quando cabe. */
+  overflowMm: SidesMm;
 }
 
 export interface RenderResult {
   language: Language;
   pages: RenderedPage[];
   warnings: string[];
+}
+
+const mmText = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+const SIDE_NAMES: Record<keyof Sides, string> = {
+  top: 'em cima',
+  right: 'à direita',
+  bottom: 'embaixo',
+  left: 'à esquerda',
+};
+
+/** "3,2 mm à direita e 1 mm embaixo", ou null se nada passa da borda. */
+function overflowWarning(o: SidesMm): string | null {
+  const parts = (Object.keys(SIDE_NAMES) as (keyof Sides)[])
+    .filter((k) => o[k] > 0)
+    .map((k) => `${mmText.format(o[k])} mm ${SIDE_NAMES[k]}`);
+  if (parts.length === 0) return null;
+  return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} e ${parts.at(-1)}`;
 }
 
 const PARSERS: Record<Language, (input: string, opts: ParseOptions) => ParseResult> = {
@@ -70,15 +94,30 @@ export function renderJob(data: Buffer, settings: RenderSettings): RenderResult 
   warnings.push(...result.warnings);
   if (result.labels.length === 0) warnings.push('Nenhuma etiqueta encontrada nos dados recebidos');
 
-  const pages = result.labels.map((label) => {
+  const pages = result.labels.map((label, index) => {
     const r = renderLabel(label);
+    const mm = (dots: number) => Math.round(dotsToMm(dots, label.dpi) * 10) / 10;
+    const toMm = (s: Sides): SidesMm => ({
+      top: mm(s.top),
+      right: mm(s.right),
+      bottom: mm(s.bottom),
+      left: mm(s.left),
+    });
+    const overflowMm = toMm(r.overflow);
+    const cut = overflowWarning(overflowMm);
+    if (cut) {
+      const which = result.labels.length > 1 ? `Etiqueta ${index + 1}: o` : 'O';
+      warnings.push(`${which} desenho passa da borda (${cut}); essa parte seria cortada`);
+    }
     return {
       png: r.png,
       widthDots: r.width,
       heightDots: r.height,
-      widthMm: Math.round(dotsToMm(r.width, label.dpi) * 10) / 10,
-      heightMm: Math.round(dotsToMm(r.height, label.dpi) * 10) / 10,
+      widthMm: mm(r.width),
+      heightMm: mm(r.height),
       copies: label.copies,
+      marginsMm: r.margins && toMm(r.margins),
+      overflowMm,
     };
   });
   return { language, pages, warnings };
