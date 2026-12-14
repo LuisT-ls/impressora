@@ -1,0 +1,67 @@
+import { LANGUAGE_LABELS, type LanguageSetting, type Settings } from '../api';
+
+const DPIS = [152, 203, 300, 600] as const;
+
+interface Props {
+  value: Settings;
+  onChange: (s: Settings) => void;
+  compact?: boolean;
+}
+
+/** Linguagem, resolução e tamanho padrão da etiqueta. */
+export function SettingsForm({ value, onChange, compact }: Props) {
+  return (
+    <div className={compact ? 'settings-form compact' : 'settings-form'}>
+      <label>
+        <span>Linguagem</span>
+        <select
+          value={value.language}
+          onChange={(e) => onChange({ ...value, language: e.target.value as LanguageSetting })}
+        >
+          {Object.entries(LANGUAGE_LABELS).map(([k, label]) => (
+            <option key={k} value={k}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <span>Resolução</span>
+        <select
+          value={value.dpi}
+          onChange={(e) => onChange({ ...value, dpi: Number(e.target.value) as Settings['dpi'] })}
+        >
+          {DPIS.map((d) => (
+            <option key={d} value={d}>
+              {d} dpi ({Math.round(d / 25.4)} pontos/mm)
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <span>Largura (mm)</span>
+        <input
+          type="number"
+          min={5}
+          max={500}
+          step={0.5}
+          value={value.widthMm}
+          onChange={(e) => onChange({ ...value, widthMm: Number(e.target.value) || value.widthMm })}
+        />
+      </label>
+      <label>
+        <span>Altura (mm)</span>
+        <input
+          type="number"
+          min={5}
+          max={2000}
+          step={0.5}
+          value={value.heightMm}
+          onChange={(e) =>
+            onChange({ ...value, heightMm: Number(e.target.value) || value.heightMm })
+          }
+        />
+      </label>
+    </div>
+  );
+}

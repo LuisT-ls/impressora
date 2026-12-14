@@ -1,94 +1,129 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { MockPrinterDriver } from '../src/drivers/mock.js';
+import { SettingsStore } from '../src/jobs/settings.js';
+import { JobStore } from '../src/jobs/store.js';
 
-function multipartBody(filename: string, content: string) {
-  const boundary = '----impressora-test';
-  const payload =
-    `--${boundary}\r\n` +
-    `Content-Disposition: form-data; name="file"; filename="${filename}"\r\n` +
-    `Content-Type: text/plain\r\n\r\n` +
-    `${content}\r\n` +
-    `--${boundary}--\r\n`;
-  return { payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } };
-}
+const ZPL = '^XA^FO20,20^A0N,30,30^FDTeste^FS^XZ';
 
 describe('API', () => {
   let app: FastifyInstance;
+  let dir: string;
+  let store: JobStore;
 
   beforeEach(async () => {
-    app = await buildApp({ driver: new MockPrinterDriver(), maxUploadBytes: 1024 });
+    dir = await mkdtemp(join(tmpdir(), 'impressora-test-'));
+    const settings = new SettingsStore(dir);
+    store = new JobStore(dir, 3);
+    await settings.init();
+    await store.init();
+    app = await buildApp({ store, settings, driver: new MockPrinterDriver() });
   });
 
   afterEach(async () => {
     await app.close();
+    await rm(dir, { recursive: true, force: true });
   });
 
-  it('GET /health responde ok', async () => {
-    const res = await app.inject({ method: 'GET', url: '/health' });
+  it('GET /api/health responde ok', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/health' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ status: 'ok', driver: 'mock' });
+    expect(res.json()).toMatchObject({ status: 'ok' });
   });
 
-  it('GET /printers lista as impressoras', async () => {
-    const res = await app.inject({ method: 'GET', url: '/printers' });
+  it('cria uma impressão a partir de JSON e devolve o PNG', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/jobs',
+      payload: { code: ZPL, dpi: 203, widthMm: 50, heightMm: 25 },
+    });
+    expect(res.statusCode).toBe(201);
+    const { job } = res.json();
+    expect(job).toMatchObject({ language: 'zpl', source: 'api', warnings: [] });
+    expect(job.pages[0]).toMatchObject({ widthDots: 400, heightDots: 200, copies: 1 });
+
+    const png = await app.inject({ method: 'GET', url: job.links.pages[0] });
+    expect(png.statusCode).toBe(200);
+    expect(png.headers['content-type']).toBe('image/png');
+    expect(png.rawPayload.subarray(1, 4).toString()).toBe('PNG');
+
+    const detail = await app.inject({ method: 'GET', url: `/api/jobs/${job.id}` });
+    expect(detail.json().code).toBe(ZPL);
+  });
+
+  it('aceita os bytes crus (text/plain) como uma impressora', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/jobs?language=pplb&name=teste',
+      headers: { 'content-type': 'text/plain' },
+      payload: 'N\nq400\nQ200,24\nA10,10,0,3,1,1,N,"Oi"\nP1\n',
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().job).toMatchObject({ language: 'pplb', name: 'teste' });
+  });
+
+  it('renderiza sem salvar no histórico', async () => {
+    const res = await app.inject({ method: 'POST', url: '/api/render', payload: { code: ZPL } });
     expect(res.statusCode).toBe(200);
-    expect(res.json().printers).toHaveLength(2);
+    expect(res.json().pages[0].png).toMatch(/^data:image\/png;base64,/);
+    expect(store.list()).toHaveLength(0);
   });
 
-  it('GET /printers/:name devolve 404 para impressora inexistente', async () => {
-    const res = await app.inject({ method: 'GET', url: '/printers/Nao_Existe' });
-    expect(res.statusCode).toBe(404);
-  });
-
-  it('envia, lista e cancela um trabalho de impressão', async () => {
-    const created = await app.inject({
-      method: 'POST',
-      url: '/printers/Mock_Laser/jobs?copies=2',
-      ...multipartBody('teste.txt', 'olá impressora'),
-    });
-    expect(created.statusCode).toBe(201);
-    const { job } = created.json();
-    expect(job).toMatchObject({
-      printer: 'Mock_Laser',
-      sizeBytes: Buffer.byteLength('olá impressora'),
-    });
-
-    const listed = await app.inject({ method: 'GET', url: '/jobs?printer=Mock_Laser' });
-    expect(listed.json().jobs).toHaveLength(1);
-
-    const cancelled = await app.inject({ method: 'DELETE', url: `/jobs/${job.id}` });
-    expect(cancelled.statusCode).toBe(204);
-
-    const again = await app.inject({ method: 'DELETE', url: `/jobs/${job.id}` });
-    expect(again.statusCode).toBe(404);
-  });
-
-  it('rejeita cópias inválidas', async () => {
+  it('renderiza de novo com outra resolução', async () => {
+    const { job } = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/jobs',
+        payload: { code: ZPL, widthMm: 50, heightMm: 25 },
+      })
+    ).json();
     const res = await app.inject({
       method: 'POST',
-      url: '/printers/Mock_Laser/jobs?copies=0',
-      ...multipartBody('teste.txt', 'x'),
+      url: `/api/jobs/${job.id}/render`,
+      payload: { dpi: 300 },
     });
-    expect(res.statusCode).toBe(400);
+    expect(res.json().job.pages[0]).toMatchObject({ widthDots: 591, heightDots: 295 });
   });
 
-  it('rejeita arquivo maior que o limite', async () => {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/printers/Mock_Laser/jobs',
-      ...multipartBody('grande.txt', 'x'.repeat(2048)),
-    });
-    expect(res.statusCode).toBe(413);
+  it('mantém só as últimas impressões e apaga sob demanda', async () => {
+    for (let i = 0; i < 4; i++) {
+      await app.inject({ method: 'POST', url: '/api/jobs', payload: { code: ZPL } });
+    }
+    const { jobs } = (await app.inject({ method: 'GET', url: '/api/jobs' })).json();
+    expect(jobs).toHaveLength(3);
+    expect(
+      (await app.inject({ method: 'DELETE', url: `/api/jobs/${jobs[0].id}` })).statusCode,
+    ).toBe(204);
+    expect((await app.inject({ method: 'GET', url: `/api/jobs/${jobs[0].id}` })).statusCode).toBe(
+      404,
+    );
   });
 
-  it('devolve 404 ao imprimir em impressora inexistente', async () => {
+  it('salva a configuração da impressora virtual', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: { dpi: 300, language: 'ppla' },
+    });
+    expect(res.json()).toMatchObject({ dpi: 300, language: 'ppla' });
+    const bad = await app.inject({ method: 'PUT', url: '/api/settings', payload: { dpi: 250 } });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('encaminha os bytes originais para uma impressora real', async () => {
+    const { job } = (
+      await app.inject({ method: 'POST', url: '/api/jobs', payload: { code: ZPL } })
+    ).json();
     const res = await app.inject({
       method: 'POST',
-      url: '/printers/Nao_Existe/jobs',
-      ...multipartBody('teste.txt', 'x'),
+      url: `/api/jobs/${job.id}/forward`,
+      payload: { printer: 'Mock_Laser' },
     });
-    expect(res.statusCode).toBe(404);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().printed).toMatchObject({ printer: 'Mock_Laser', sizeBytes: ZPL.length });
   });
 });
