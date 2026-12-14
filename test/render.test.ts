@@ -122,6 +122,26 @@ describe('PPLA', () => {
     expect((item as { y: number }).y).toBeCloseTo(400 - 101.5, 1);
   });
 
+  it('fonte 9: o campo de tamanho é o código do manual, não pontos', () => {
+    // Como o OhVue manda os tamanhos P, M e G: 000 = 5 pt, 002 = 8 pt, 003 = 10 pt.
+    const r = parsePpla(
+      '\u0002L\r\nD11\r\n190000000100010P\r\n191100200400010M\r\n191100300800010G\r\n' +
+        '1911A0801200010Direto\r\n1911S5001600010Soft\r\nE\r\n',
+      opts,
+    );
+    const heights = r.labels[0]!.items.map((i) => (i as { font: { height: number } }).font.height);
+    // pontos / 72 × 203 dpi
+    expect(heights).toEqual([14, 23, 28, 23, 28]);
+    expect(r.labels[0]!.items.map((i) => (i as { text: string }).text)).toEqual([
+      'P',
+      'M',
+      'G',
+      'Direto',
+      'Soft',
+    ]);
+    expect(r.warnings).toEqual([expect.stringContaining('Fonte 9 com tamanho "S50"')]);
+  });
+
   it('lê o exemplo sem avisos', () => {
     const r = parsePpla(fixture('exemplo.ppla').toString('latin1'), opts);
     expect(r.warnings).toEqual([]);
