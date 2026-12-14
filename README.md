@@ -5,6 +5,10 @@ impressora térmica (**ZPL**, **PPLA** ou **PPLB/EPL**) e mostra na tela como a 
 sairia no papel: tamanho real em milímetros, resolução da cabeça (203, 300 ou 600 dpi),
 fontes, códigos de barras, QR Codes, caixas e imagens.
 
+Também recebe **PDF** e **imagens** (PNG, JPEG, BMP), os rótulos que saem pelo driver da
+impressora, e os desenha como o driver faria: em tamanho real, na resolução da impressora, em
+preto e branco.
+
 Serve para testar rótulos em linguagens de impressoras que você não tem, por exemplo
 modelos ZPL sem ter uma Zebra.
 
@@ -72,12 +76,12 @@ O visual segue o método [unslop](https://github.com/heydamir/unslop), de Damir 
 
 O servidor MCP (`dist/mcp.js`) oferece as ferramentas:
 
-| Ferramenta                | O que faz                                                          |
-| ------------------------- | ------------------------------------------------------------------ |
-| `imprimir_etiqueta`       | Imprime um código e devolve imagem, tamanho, margens e avisos      |
-| `listar_impressoes`       | Lista as últimas impressões (OneHealth, API, IA)                   |
-| `ver_impressao`           | Mostra imagem, avisos e código de uma impressão (`id` ou `ultima`) |
-| `configuracao_impressora` | Mostra linguagem, dpi e tamanho padrão configurados                |
+| Ferramenta                | O que faz                                                           |
+| ------------------------- | ------------------------------------------------------------------- |
+| `imprimir_etiqueta`       | Imprime um código, PDF ou imagem e devolve imagem, margens e avisos |
+| `listar_impressoes`       | Lista as últimas impressões (OneHealth, API, IA)                    |
+| `ver_impressao`           | Mostra imagem, avisos e código de uma impressão (`id` ou `ultima`)  |
+| `configuracao_impressora` | Mostra linguagem, dpi e tamanho padrão configurados                 |
 
 No **Claude Code**, dentro desta pasta o arquivo `.mcp.json` já registra o servidor. Para usar em
 outro projeto:
@@ -105,23 +109,30 @@ veja [docs/integracao-ia.md](docs/integracao-ia.md).
 
 ## API
 
-| Método    | Rota                         | Descrição                                                           |
-| --------- | ---------------------------- | ------------------------------------------------------------------- |
-| `POST`    | `/api/jobs`                  | Nova impressão: JSON `{"code": "..."}` ou bytes crus (`text/plain`) |
-| `POST`    | `/api/render`                | Só renderiza (não salva); devolve PNGs em base64                    |
-| `GET`     | `/api/jobs`                  | Histórico                                                           |
-| `GET`     | `/api/jobs/:id`              | Detalhes + código recebido                                          |
-| `GET`     | `/api/jobs/:id/pages/:n.png` | Imagem da etiqueta `n`                                              |
-| `GET`     | `/api/jobs/:id/raw`          | Bytes originais                                                     |
-| `POST`    | `/api/jobs/:id/render`       | Renderiza de novo com outra `language`/`dpi`/`widthMm`/`heightMm`   |
-| `POST`    | `/api/jobs/:id/forward`      | Envia para uma impressora real do CUPS: `{"printer": "Argox"}`      |
-| `DELETE`  | `/api/jobs/:id`, `/api/jobs` | Apaga uma ou todas                                                  |
-| `GET/PUT` | `/api/settings`              | Linguagem, dpi e tamanho padrão da impressora virtual               |
-| `GET`     | `/api/events`                | Eventos ao vivo (Server-Sent Events)                                |
+| Método    | Rota                         | Descrição                                                         |
+| --------- | ---------------------------- | ----------------------------------------------------------------- |
+| `POST`    | `/api/jobs`                  | Nova impressão: JSON `{"code": "..."}`, bytes crus ou PDF/imagem  |
+| `POST`    | `/api/render`                | Só renderiza (não salva); devolve PNGs em base64                  |
+| `GET`     | `/api/jobs`                  | Histórico                                                         |
+| `GET`     | `/api/jobs/:id`              | Detalhes + código recebido                                        |
+| `GET`     | `/api/jobs/:id/pages/:n.png` | Imagem da etiqueta `n`                                            |
+| `GET`     | `/api/jobs/:id/raw`          | Bytes originais (ou o PDF/imagem)                                 |
+| `POST`    | `/api/jobs/:id/render`       | Renderiza de novo com outra `language`/`dpi`/`widthMm`/`heightMm` |
+| `POST`    | `/api/jobs/:id/forward`      | Envia para uma impressora real do CUPS: `{"printer": "Argox"}`    |
+| `DELETE`  | `/api/jobs/:id`, `/api/jobs` | Apaga uma ou todas                                                |
+| `GET/PUT` | `/api/settings`              | Linguagem, dpi e tamanho padrão da impressora virtual             |
+| `GET`     | `/api/events`                | Eventos ao vivo (Server-Sent Events)                              |
 
 Opções de `POST /api/jobs` e `/api/render`: `language` (`auto`, `zpl`, `ppla`, `pplb`), `dpi`
 (152, 203, 300, 600), `widthMm`, `heightMm`, `name` e, no JSON, `encoding` (`utf8`, `cp850`,
 `cp1252`, `latin1`): como o texto vira bytes, o que define como os acentos saem.
+
+PDF e imagem: mande os bytes com `content-type: application/pdf`, `image/png`, `image/jpeg` ou
+`image/bmp`, ou o JSON `{"base64": "..."}`. O tamanho vem da página; `widthMm` e `heightMm` são o
+tamanho da etiqueta no rolo, e a resposta avisa se a página não cabe nela. `imageDpi` (padrão
+203, a resolução do PNG que o OneHealth gera) e `copies` só valem para eles. Pela porta 9100 e
+pela fila do CUPS, o arquivo é reconhecido pelos primeiros bytes. Detalhes em
+[docs/integracao-ia.md](docs/integracao-ia.md#rótulos-que-saem-pelo-driver-pdf-e-imagem).
 
 Cada página da resposta traz `marginsMm` (papel em branco até cada borda) e `overflowMm` (quanto
 o desenho passa da borda e seria cortado), em mm, com `top`, `right`, `bottom` e `left`. O que
@@ -149,6 +160,9 @@ invocação `>;` `>:` `>5`...), `^B3`, `^B2`, `^BE`, `^B8`, `^BU`, `^B9`, `^BA`,
 0–8 e fonte suave 9), códigos de barras (Code 39, Code 128, UCC/EAN-128, 2 de 5, EAN, UPC,
 Code 93, Codabar, QR `W1D`, DataMatrix `W1c`, PDF417) e linhas/caixas (`X`).
 
+**PDF e imagem:** cada página do PDF vira uma etiqueta (pdf.js, com as fontes padrão do PDF);
+PNG, JPEG e BMP são lidos a 203 dpi, ou no `imageDpi` informado.
+
 Comandos não suportados aparecem como **avisos** na interface e na resposta da IA.
 
 ### Limitações conhecidas
@@ -159,6 +173,8 @@ Comandos não suportados aparecem como **avisos** na interface e na resposta da 
 - **PPLA:** a tabela de fontes 0–8, a origem (canto inferior esquerdo) e o formato dos códigos
   2D ainda precisam ser conferidos com impressões reais na Argox (`src/render/languages/ppla.ts`,
   valores marcados com CALIBRAR).
+- **PDF e imagem:** o cinza vira preto ou branco pelo limiar de 50% (o driver pode pontilhar), e
+  os ajustes do driver (deslocamento, escurecimento, ajuste ao papel) não são simulados.
 - Ainda não suportados: formatos armazenados (`^DF`/`^XF`, `FK`), contadores e variáveis,
   imagens PCX/BMP do PPLA, MaxiCode.
 

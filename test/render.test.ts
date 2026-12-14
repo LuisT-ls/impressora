@@ -137,8 +137,8 @@ describe('detecção e renderização', () => {
     expect(detectLanguage('olá')).toBeNull();
   });
 
-  it('gera PNG do tamanho da etiqueta na resolução escolhida', () => {
-    const r = renderJob(Buffer.from('^XA^FO10,10^GB100,50,3^FS^XZ'), {
+  it('gera PNG do tamanho da etiqueta na resolução escolhida', async () => {
+    const r = await renderJob(Buffer.from('^XA^FO10,10^GB100,50,3^FS^XZ'), {
       language: 'auto',
       dpi: 300,
       widthMm: 50,
@@ -165,15 +165,15 @@ describe('margens e o que passa da borda', () => {
   const box = (x: number, y: number, w: number, h: number, extra = '') =>
     Buffer.from(`^XA${extra}^PW800^LL400^FO${x},${y}^GB${w},${h},4^FS^XZ`);
 
-  it('mede o papel em branco até cada borda', () => {
-    const { pages, warnings } = renderJob(box(80, 40, 400, 200), settings);
+  it('mede o papel em branco até cada borda', async () => {
+    const { pages, warnings } = await renderJob(box(80, 40, 400, 200), settings);
     expect(pages[0]!.marginsMm).toEqual({ top: 5, right: 40, bottom: 20, left: 10 });
     expect(pages[0]!.overflowMm).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
     expect(warnings).toEqual([]);
   });
 
-  it('avisa quanto do desenho passa da borda e seria cortado', () => {
-    const { pages, warnings } = renderJob(box(700, 40, 200, 100), settings);
+  it('avisa quanto do desenho passa da borda e seria cortado', async () => {
+    const { pages, warnings } = await renderJob(box(700, 40, 200, 100), settings);
     expect(pages[0]!.overflowMm.right).toBe(12.5);
     expect(pages[0]!.marginsMm!.right).toBe(0);
     expect(warnings).toEqual([
@@ -181,13 +181,13 @@ describe('margens e o que passa da borda', () => {
     ]);
   });
 
-  it('acompanha a etiqueta girada 180° (^POI)', () => {
-    const { pages } = renderJob(box(80, 40, 400, 200, '^POI'), settings);
+  it('acompanha a etiqueta girada 180° (^POI)', async () => {
+    const { pages } = await renderJob(box(80, 40, 400, 200, '^POI'), settings);
     expect(pages[0]!.marginsMm).toEqual({ top: 20, right: 10, bottom: 5, left: 40 });
   });
 
-  it('etiqueta em branco não tem margens', () => {
-    const { pages } = renderJob(Buffer.from('^XA^PW800^LL400^XZ'), settings);
+  it('etiqueta em branco não tem margens', async () => {
+    const { pages } = await renderJob(Buffer.from('^XA^PW800^LL400^XZ'), settings);
     expect(pages[0]!.marginsMm).toBeNull();
   });
 });

@@ -16,7 +16,7 @@ Para cada etiqueta do código enviado:
 | -------------- | -------------------------------------- | ------------------------------------------ |
 | Imagem PNG     | 1 pixel = 1 ponto da cabeça térmica    | Ver posição, quebras, acentos, barras e QR |
 | Tamanho        | `100 × 50 mm`, `799 × 400 pontos`      | Conferir se a etiqueta tem o tamanho certo |
-| Linguagem      | `zpl`, `ppla`, `pplb`                  | Confirmar a detecção                       |
+| Linguagem      | `zpl`, `ppla`, `pplb`, `pdf`, `imagem` | Confirmar a detecção                       |
 | Margem livre   | `3 mm em cima, 2,1 mm à direita…`      | Conferir a margem de segurança             |
 | Passa da borda | `12,5 mm à direita` (vira aviso)       | Saber o que a impressora cortaria          |
 | Avisos         | `Comando ^XY não suportado (ignorado)` | Achar comandos errados ou não suportados   |
@@ -49,12 +49,12 @@ args = ["/home/luist/Documentos/impressora/dist/mcp.js"]
 
 Ferramentas:
 
-| Ferramenta                | Parâmetros                                                                                                                                   |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `imprimir_etiqueta`       | `codigo`, `linguagem` (`auto`, `zpl`, `ppla`, `pplb`), `dpi`, `largura_mm`, `altura_mm`, `codificacao`, `nome`, `salvar`, `margem_minima_mm` |
-| `listar_impressoes`       | `limite`                                                                                                                                     |
-| `ver_impressao`           | `id` ou `ultima`                                                                                                                             |
-| `configuracao_impressora` | nenhum                                                                                                                                       |
+| Ferramenta                | Parâmetros                                                                                                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `imprimir_etiqueta`       | `codigo` ou `arquivo` (PDF ou imagem), `linguagem` (`auto`, `zpl`, `ppla`, `pplb`), `dpi`, `largura_mm`, `altura_mm`, `codificacao`, `nome`, `salvar`, `margem_minima_mm`, `dpi_imagem`, `copias` |
+| `listar_impressoes`       | `limite`                                                                                                                                                                                          |
+| `ver_impressao`           | `id` ou `ultima`                                                                                                                                                                                  |
+| `configuracao_impressora` | nenhum                                                                                                                                                                                            |
 
 - `salvar: false` só renderiza, sem encher o histórico: bom enquanto a IA ajusta o código. A
   versão final deve ser salva, para você conferir na interface.
@@ -91,6 +91,18 @@ curl -s -X POST http://127.0.0.1:9180/api/jobs -H 'content-type: application/jso
 }'
 ```
 
+### Mandar um PDF ou uma imagem
+
+Veja [Rótulos que saem pelo driver](#rótulos-que-saem-pelo-driver-pdf-e-imagem).
+
+```bash
+curl -s -X POST 'http://127.0.0.1:9180/api/jobs?widthMm=100&heightMm=50&name=DEM-0950%20entrega' \
+  -H 'content-type: application/pdf' --data-binary @rotulo.pdf
+```
+
+No JSON, o arquivo vai em `base64` no lugar de `code` (aceita também a data URL inteira,
+`data:image/png;base64,...`).
+
 ### Só renderizar, sem salvar
 
 `POST /api/render` aceita o mesmo corpo e devolve `{ language, warnings, pages }`, com cada
@@ -106,9 +118,15 @@ imagem em `pages[].png` (`data:image/png;base64,...`).
 | `heightMm` | 5 a 2000                                                  | o configurado (50)                 |
 | `encoding` | `utf8`, `cp850`, `cp1252`, `latin1`, `cp437` (só no JSON) | `utf8`                             |
 | `name`     | até 200 caracteres                                        | nenhum                             |
+| `imageDpi` | 50 a 1200 (só imagem): resolução em que ela foi gerada    | 203                                |
+| `copies`   | 1 a 1000 (só PDF e imagem): cópias pedidas ao driver      | 1                                  |
 
 O tamanho definido no próprio código (`^PW`/`^LL` no ZPL, `q`/`Q` no PPLB) tem prioridade sobre
-`widthMm` e `heightMm`. O PPLA não define largura, então informe sempre o tamanho do rolo.
+`widthMm` e `heightMm`. O PPLA não define largura, então informe sempre o tamanho do rolo. No PDF
+e na imagem, o tamanho vem da página, e `widthMm`/`heightMm` são o tamanho da etiqueta no rolo,
+usado para avisar se a página não cabe.
+
+Na query string, escreva o `name` codificado para URL (`R%C3%B3tulo`, não `Rótulo`).
 
 ### Outras rotas
 
@@ -121,10 +139,73 @@ O tamanho definido no próprio código (`^PW`/`^LL` no ZPL, `q`/`Q` no PPLB) tem
 | `GET /api/settings`          | Configuração padrão da impressora virtual                |
 | `GET /api/events`            | Eventos ao vivo (Server-Sent Events)                     |
 
+## Rótulos que saem pelo driver (PDF e imagem)
+
+No OneHealth, nem todo rótulo vai para a impressora como comando. Há dois caminhos que passam
+pelo driver da impressora no Windows, que desenha a página e manda pontos:
+
+- **Editor de rótulos da Argox** (`DialogRotuloArgoxEditor.vue`, `DialogPrintRotuloLayout.vue`):
+  o `labelCanvas.js` gera um PNG a 203 dpi, e o ErpClient recebe
+  `imprimir_rotulo_imagem|<impressora_id>|<copias>|<png em base64>` e imprime pelo driver.
+- **Rótulo personalizado** (`DialogRotuloPersonalizadoEntrega.vue`): a API gera um PDF
+  (`render_entrega`), que o navegador imprime.
+
+A impressora virtual aceita esses arquivos e faz o papel do driver:
+
+1. Desenha cada página **em tamanho real** na resolução da impressora. A imagem é lida a
+   **203 dpi**, como o OneHealth gera e o serviço de impressão converte: 1 pixel = 1 ponto da
+   Argox. A 300 dpi, a mesma imagem é ampliada para manter o tamanho físico. Use `imageDpi` (ou
+   `dpi_imagem` no MCP) se a imagem foi gerada em outra resolução.
+2. Passa para **preto e branco** com limiar de 50%. A cabeça térmica não imprime cinza.
+3. Mede **margens** e o que **passa da borda**, como no código.
+4. **Avisa** quando a página é maior que a etiqueta no rolo (`widthMm`/`heightMm`, ou
+   `largura_mm`/`altura_mm` no MCP). Esse é o caso das "4 etiquetas quando se esperava 1": o
+   driver cortaria o excesso ou o levaria para a etiqueta seguinte.
+5. **Avisa** quando há áreas em tons de cinza, que o driver pode pontilhar de um jeito diferente
+   do limiar daqui.
+
+Cada página do PDF vira uma etiqueta. As cópias (o `copias` do ErpClient) vão em `copies`.
+
+Como mandar:
+
+- **MCP:** `imprimir_etiqueta` com `arquivo: "/caminho/absoluto/rotulo.pdf"` no lugar de
+  `codigo`, mais `largura_mm`, `altura_mm` e `copias`.
+- **API:** os bytes do arquivo com `content-type: application/pdf` ou `image/png` (também
+  `image/jpeg` e `image/bmp`), ou JSON com `base64`.
+- **Interface web:** no Editor, o botão "Abrir PDF ou imagem".
+- **Porta 9100 e fila `Etiquetas-Virtual`:** um PDF ou imagem que chegue por elas é reconhecido
+  pelos primeiros bytes.
+
+Do OneHealth:
+
+- **PNG do editor de rótulos:** o ErpClient simulado do repositório de trabalho
+  (`ambiente-local/erp-client-simulado.mjs`) hoje ignora `imprimir_rotulo_imagem`. Para que a
+  impressão pela tela chegue aqui, ele pode repassar o PNG assim:
+
+  ```js
+  const png = Buffer.from(base64, 'base64');
+  await fetch(
+    `http://127.0.0.1:9180/api/jobs?copies=${copias}&name=${encodeURIComponent(`impressora ${impressoraId}`)}`,
+    { method: 'POST', headers: { 'content-type': 'image/png' }, body: png },
+  );
+  ```
+
+  Informe também o tamanho do rolo (`widthMm`, `heightMm`) se a configuração padrão da impressora
+  virtual não for a do rolo usado.
+
+- **PDF do rótulo personalizado:** mande o arquivo que a API gera (salve a resposta de
+  `render_entrega`). Imprimir pela janela de impressão do navegador na fila `Etiquetas-Virtual`
+  também chega aqui, mas o navegador refaz o PDF no papel escolhido na janela, então não mostra o
+  que o driver da Argox faria com o PDF original.
+
+O que não é simulado: ajustes do próprio driver (deslocamento, escurecimento, meio-tom) e
+redimensionamento automático da página ao papel.
+
 ## Fluxo para cada demanda de rótulo
 
 1. **Gere o código real**, com as mesmas funções que o sistema usa para imprimir, a partir de
-   dados de exemplo plausíveis (nada de dados reais de paciente).
+   dados de exemplo plausíveis (nada de dados reais de paciente). Se o rótulo sai pelo driver,
+   gere o PNG ou o PDF que o sistema geraria.
    Outra opção: imprima pelo próprio sistema na fila `Etiquetas-Virtual` e leia o resultado com
    `ver_impressao` (`ultima`).
 2. **Renderize em cada combinação que vai a produção**: cada linguagem que o cadastro oferece
@@ -147,9 +228,10 @@ O tamanho definido no próprio código (`^PW`/`^LL` no ZPL, `q`/`Q` no PPLB) tem
   variar um pouco; posições, caixas e códigos de barras saem no ponto exato.
 - **PPLA:** a tabela de fontes, a origem e os códigos 2D ainda estão sendo calibrados com a Argox
   real. Diferenças de 1 ou 2 pontos são esperadas.
-- **Impressão gráfica pelo driver (imagem rasterizada):** só aparece aqui se o driver mandar a
-  imagem em comandos que a impressora virtual entende (`^GF` no ZPL, `GW` no PPLB). Imagens do
-  PPLA (`1Y`, PCX/BMP) ainda não são suportadas e viram aviso.
+- **Depois do driver:** quando o driver da Argox imprime de verdade, manda a imagem em comandos
+  gráficos do PPLA (`1Y`, PCX/BMP), que ainda não são lidos e viram aviso. Para conferir um rótulo
+  que sai pelo driver, mande o PDF ou o PNG de antes do driver (seção acima). Imagens em `^GF`
+  (ZPL) e `GW` (PPLB) são lidas normalmente.
 - Ainda não suportados: formatos armazenados (`^DF`/`^XF`, `FK`), contadores e variáveis,
   MaxiCode.
 
@@ -184,5 +266,38 @@ O guia completo está em /home/luist/Documentos/impressora/docs/integracao-ia.md
    de salvar.
 
 4. Para testar a integração agora: gere o rótulo de uma demanda recente nas três linguagens,
+   mostre as imagens e me diga o que a impressora virtual apontou.
+```
+
+### Depois: PDF e imagem
+
+Se o outro chat já foi configurado com o texto acima, cole este para ele passar a conferir também
+os rótulos que saem pelo driver:
+
+```text
+A impressora virtual agora também confere rótulos que saem pelo driver da impressora: o PNG que
+o editor de rótulos da Argox gera (imprimir_rotulo_imagem) e o PDF do rótulo personalizado
+(render_entrega). Ela desenha a página em tamanho real na resolução da impressora, em preto e
+branco, mede as margens e avisa se a página não cabe na etiqueta do rolo ou se tem áreas em
+cinza. Leia a seção "Rótulos que saem pelo driver (PDF e imagem)" de
+/home/luist/Documentos/impressora/docs/integracao-ia.md.
+
+1. Abra uma conversa nova se o MCP impressora-virtual já estava carregado: a ferramenta
+   imprimir_etiqueta ganhou os parâmetros arquivo, dpi_imagem e copias.
+
+2. Atualize a seção "Rótulos: impressora virtual" da skill /demanda para cobrir os dois
+   caminhos pelo driver:
+   - PNG do editor de rótulos: gere o PNG com o mesmo labelCanvas.js e dados fictícios, ou
+     imprima pela tela com o ErpClient simulado, e confira com imprimir_etiqueta (arquivo,
+     largura_mm e altura_mm do rolo, copias);
+   - PDF do rótulo personalizado: salve o PDF de render_entrega com dados fictícios e confira
+     do mesmo jeito.
+   Mostre o texto antes de salvar.
+
+3. No ambiente-local/erp-client-simulado.mjs, faça imprimir_rotulo_imagem repassar o PNG para
+   a impressora virtual (POST http://127.0.0.1:9180/api/jobs com content-type image/png e
+   copies), como no exemplo do guia, em vez de ignorar. Mostre o diff antes de salvar.
+
+4. Para testar: gere um rótulo do editor e um rótulo personalizado de uma demanda recente,
    mostre as imagens e me diga o que a impressora virtual apontou.
 ```

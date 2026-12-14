@@ -16,6 +16,16 @@ export const settingsSchema = z.object({
 
 export type Settings = z.infer<typeof settingsSchema>;
 
+/** Configuração de uma impressão: a da impressora mais o que só vale para PDF e imagem. */
+export const jobSettingsSchema = settingsSchema.extend({
+  /** Resolução da imagem recebida (padrão 203, a do PNG que o OneHealth gera). */
+  imageDpi: z.number().int().min(50).max(1200).optional(),
+  /** Cópias pedidas ao driver para um PDF ou imagem. */
+  copies: z.number().int().min(1).max(1000).optional(),
+});
+
+export type JobSettings = z.infer<typeof jobSettingsSchema>;
+
 export const DEFAULT_SETTINGS: Settings = {
   language: 'auto',
   dpi: 203,

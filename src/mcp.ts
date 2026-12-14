@@ -5,6 +5,8 @@
  * A IA envia para o servidor da impressora virtual (IMPRESSORA_URL), então cada impressão
  * também aparece na interface web. Se o servidor não estiver rodando, renderiza localmente.
  */
+import { readFile } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -120,8 +122,14 @@ function summary(
   extra = '',
   minMarginMm?: number,
 ): string {
+  const kind =
+    job.language === 'pdf'
+      ? 'Recebido: PDF, desenhado como o driver da impressora faria'
+      : job.language === 'imagem'
+        ? 'Recebido: imagem, desenhada como o driver da impressora faria'
+        : `Linguagem interpretada: ${job.language.toUpperCase()}`;
   const lines = [
-    `Linguagem interpretada: ${job.language.toUpperCase()} · ${job.settings.dpi} dpi`,
+    `${kind} · ${job.settings.dpi} dpi`,
     ...job.pages.flatMap((p, i) => pageLines(p, i, minMarginMm)),
   ];
   if (job.pages.length === 0)
@@ -129,7 +137,9 @@ function summary(
   lines.push(
     job.warnings.length
       ? `Avisos:\n${job.warnings.map((w) => `- ${w}`).join('\n')}`
-      : 'Sem avisos: todos os comandos foram interpretados e nada passa da borda.',
+      : job.language === 'pdf' || job.language === 'imagem'
+        ? 'Sem avisos: a página cabe na etiqueta, nada passa da borda e não há áreas em cinza.'
+        : 'Sem avisos: todos os comandos foram interpretados e nada passa da borda.',
   );
   if (extra) lines.push(extra);
   return lines.join('\n');
@@ -144,12 +154,14 @@ Fluxo para qualquer rótulo ou etiqueta:
 4. Leia os avisos: comandos não suportados ou ignorados e o desenho que passa da borda (seria cortado). Leia a margem livre de cada lado; passe margem_minima_mm quando houver uma margem de segurança a respeitar.
 5. Corrija e repita até não haver avisos. Use salvar: false enquanto itera e salve a versão final, que aparece na interface web para o usuário conferir.
 
+Rótulo que sai pelo driver da impressora (PNG que o OneHealth gera no editor de rótulos, PDF do rótulo personalizado): passe o arquivo em "arquivo" em vez de "codigo". A impressora virtual desenha a página em tamanho real na resolução da impressora, em preto e branco, e avisa se ela não cabe na etiqueta (largura_mm e altura_mm = tamanho da etiqueta no rolo) ou se tem áreas em cinza. A imagem é lida a 203 dpi (1 pixel = 1 ponto da Argox), como o OneHealth gera; mude com dpi_imagem.
+
 Para conferir o que outro sistema imprimiu (por exemplo, o OneHealth pela fila Etiquetas-Virtual), use listar_impressoes e ver_impressao.
 Acentos: ZPL com ^CI28 usa codificacao utf8; PPLA e ZPL sem ^CI28 usam cp850. Caracteres de controle do PPLA podem ser escritos como <STX>, <SOH> e <ESC>.
 As medidas do PPLA ainda estão sendo calibradas com a Argox real; diferenças de 1 ou 2 pontos na fonte e no código de barras são esperadas.`;
 
 const server = new McpServer(
-  { name: 'impressora-virtual', version: '0.3.0' },
+  { name: 'impressora-virtual', version: '0.4.0' },
   { instructions: INSTRUCTIONS },
 );
 
@@ -158,7 +170,7 @@ server.registerTool(
   {
     title: 'Imprimir etiqueta na impressora virtual',
     description:
-      'Envia o código de uma etiqueta (ZPL, PPLA ou PPLB/EPL) para a impressora virtual e devolve a imagem de como ela ' +
+      'Envia o código de uma etiqueta (ZPL, PPLA ou PPLB/EPL), ou um PDF ou imagem que sairia pelo driver, para a impressora virtual e devolve a imagem de como ela ' +
       'sairia no papel, com o tamanho em mm, a margem livre de cada lado e os avisos (comandos não suportados e ' +
       'desenho que passa da borda). A impressão aparece também na interface web. ' +
       'Use para conferir posição, tamanho, fontes e códigos de barras antes de imprimir de verdade. ' +
@@ -167,7 +179,15 @@ server.registerTool(
       codigo: z
         .string()
         .min(1)
+        .optional()
         .describe('Código completo da etiqueta, como seria enviado à impressora'),
+      arquivo: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          'No lugar de codigo: caminho absoluto de um PDF ou imagem (PNG, JPEG, BMP) que iria para a impressora pelo driver',
+        ),
       linguagem: z
         .enum(['auto', 'zpl', 'ppla', 'pplb'])
         .default('auto')
@@ -181,13 +201,33 @@ server.registerTool(
         .min(5)
         .max(500)
         .optional()
-        .describe('Largura da etiqueta em mm, se o código não definir'),
+        .describe(
+          'Largura da etiqueta em mm, se o código não definir. Para PDF e imagem: a largura da etiqueta no rolo',
+        ),
       altura_mm: z
         .number()
         .min(5)
         .max(2000)
         .optional()
-        .describe('Altura da etiqueta em mm, se o código não definir'),
+        .describe(
+          'Altura da etiqueta em mm, se o código não definir. Para PDF e imagem: a altura da etiqueta no rolo',
+        ),
+      dpi_imagem: z
+        .number()
+        .int()
+        .min(50)
+        .max(1200)
+        .optional()
+        .describe(
+          'Só para imagem: resolução em que ela foi gerada (padrão 203, a do PNG do editor de rótulos do OneHealth)',
+        ),
+      copias: z
+        .number()
+        .int()
+        .min(1)
+        .max(1000)
+        .optional()
+        .describe('Só para PDF e imagem: cópias pedidas ao driver'),
       codificacao: z
         .enum(['utf8', 'cp850', 'cp1252', 'latin1'])
         .default('utf8')
@@ -216,12 +256,50 @@ server.registerTool(
     },
   },
   async (args) => {
-    const code = controlChars(args.codigo);
+    if ((args.codigo === undefined) === (args.arquivo === undefined)) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: 'Passe "codigo" (código da etiqueta) ou "arquivo" (PDF ou imagem), um dos dois.',
+          },
+        ],
+      };
+    }
+    let input: { code: string; encoding: string } | { base64: string };
+    if (args.arquivo !== undefined) {
+      if (!isAbsolute(args.arquivo)) {
+        return {
+          isError: true,
+          content: [
+            { type: 'text', text: `Use um caminho absoluto em "arquivo": ${args.arquivo}` },
+          ],
+        };
+      }
+      try {
+        input = { base64: (await readFile(args.arquivo)).toString('base64') };
+      } catch (error) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `Não foi possível ler ${args.arquivo}: ${(error as Error).message}`,
+            },
+          ],
+        };
+      }
+    } else {
+      input = { code: controlChars(args.codigo!), encoding: args.codificacao };
+    }
     const options = {
       language: args.linguagem,
       dpi: args.dpi,
       widthMm: args.largura_mm,
       heightMm: args.altura_mm,
+      imageDpi: args.dpi_imagem,
+      copies: args.copias,
     };
     const min = args.margem_minima_mm;
     try {
@@ -232,7 +310,7 @@ server.registerTool(
           pages: (PageInfo & { png: string })[];
         }>('/api/render', {
           method: 'POST',
-          body: JSON.stringify({ code, encoding: args.codificacao, ...options }),
+          body: JSON.stringify({ ...input, ...options }),
         });
         const dpi = options.dpi ?? (await api<{ dpi: number }>('/api/settings')).dpi;
         return {
@@ -256,8 +334,7 @@ server.registerTool(
       const { job } = await api<{ job: ApiJob }>('/api/jobs', {
         method: 'POST',
         body: JSON.stringify({
-          code,
-          encoding: args.codificacao,
+          ...input,
           name: args.nome,
           source: 'mcp',
           ...options,
@@ -286,7 +363,11 @@ server.registerTool(
         ...DEFAULT_SETTINGS,
         ...Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined)),
       };
-      const result = renderJob(encodeString(code, args.codificacao as Encoding), settings);
+      const data =
+        'base64' in input
+          ? Buffer.from(input.base64, 'base64')
+          : encodeString(input.code, args.codificacao as Encoding);
+      const result = await renderJob(data, settings);
       return {
         content: [
           {
@@ -347,10 +428,17 @@ server.registerTool(
       if (!jobs[0]) return { content: [{ type: 'text', text: 'Nenhuma impressão ainda.' }] };
       jobId = jobs[0].id;
     }
-    const { job, code } = await api<{ job: ApiJob; code: string }>(`/api/jobs/${jobId}`);
+    const { job, code, file } = await api<{
+      job: ApiJob;
+      code: string | null;
+      file: { format: string } | null;
+    }>(`/api/jobs/${jobId}`);
+    const received = file
+      ? `Arquivo recebido: ${file.format.toUpperCase()} de ${job.bytes.toLocaleString('pt-BR')} bytes (sem código: o driver desenha a página).`
+      : `Código recebido:\n${code ?? ''}`;
     return {
       content: [
-        { type: 'text', text: `${summary(job)}\n\nCódigo recebido:\n${code}` },
+        { type: 'text', text: `${summary(job)}\n\n${received}` },
         ...(await pageImages(job)),
       ],
     };
