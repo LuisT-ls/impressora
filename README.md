@@ -1,61 +1,86 @@
 # Impressora Virtual de Etiquetas
 
-Uma impressora de etiquetas que não gasta papel. Ela recebe os comandos que iriam para uma
-impressora térmica (**ZPL**, **PPLA** ou **PPLB/EPL**) e mostra na tela como a etiqueta
-sairia no papel: tamanho real em milímetros, resolução da cabeça (203, 300 ou 600 dpi),
-fontes, códigos de barras, QR Codes, caixas e imagens.
+Uma impressora de etiquetas que não gasta papel. Em vez de imprimir, ela mostra na tela como a
+etiqueta sairia: no tamanho real, com textos, códigos de barras, QR Codes e imagens.
 
-Também recebe **PDF** e **imagens** (PNG, JPEG, BMP), os rótulos que saem pelo driver da
-impressora, e os desenha como o driver faria: em tamanho real, na resolução da impressora, em
-preto e branco.
+Serve para conferir etiquetas antes de imprimir de verdade, ou para testar etiquetas de
+impressoras que você não tem (por exemplo, uma Zebra). Ela entende as linguagens das
+impressoras térmicas (**ZPL**, **PPLA** e **PPLB/EPL**) e também **PDF** e **imagens**.
 
-Serve para testar rótulos em linguagens de impressoras que você não tem, por exemplo
-modelos ZPL sem ter uma Zebra.
+Funciona no **Windows**, no **Mac** e no **Ubuntu**.
+
+## Instalar
+
+Escolha o seu sistema. Cada guia é um passo a passo para quem não é da área de tecnologia, e
+leva uns 10 minutos.
+
+| Sistema                | Guia                                            | Como instala                           |
+| ---------------------- | ----------------------------------------------- | -------------------------------------- |
+| Windows 10 ou 11       | [Instalar no Windows](docs/instalar-windows.md) | Dois cliques em `instalar-windows.cmd` |
+| Mac (macOS 13 ou mais) | [Instalar no Mac](docs/instalar-mac.md)         | Abrir `instalar-mac.command`           |
+| Ubuntu e Linux Mint    | [Instalar no Ubuntu](docs/instalar-ubuntu.md)   | Três comandos no Terminal              |
+
+Prefere ter ajuda? Em [Instalar com a ajuda do Claude](docs/instalar-com-ia.md) há um texto
+pronto para cada sistema: é só colar numa conversa com o Claude, e ele te guia (ou faz por você).
+
+Nos três, a instalação cria a impressora **Etiquetas-Virtual**, que aparece na lista de
+impressoras de todos os programas, e deixa a impressora virtual ligando sozinha quando você
+entra no computador.
+
+## Depois de instalar
+
+1. Abra **http://127.0.0.1:9180** no navegador. É a tela da impressora.
+2. Em qualquer programa, mande imprimir e escolha a impressora **Etiquetas-Virtual**.
+3. A etiqueta aparece na tela na hora.
+
+O que dá para fazer na tela:
+
+- **Impressões:** a lista de tudo que chegou, com uma miniatura de cada etiqueta. Clique numa
+  delas para ver de perto.
+- **Ver em tamanho real:** o botão "Tamanho real" mostra a etiqueta com as medidas de verdade
+  em milímetros. Para acertar a medida na sua tela, use o botão de ajustes (canto direito) e
+  encoste um cartão de crédito no monitor.
+- **Ver com outra configuração:** mostra a mesma etiqueta como sairia em outra impressora
+  (outra linguagem, resolução ou tamanho de etiqueta).
+- **Imprimir de verdade:** manda a etiqueta para uma impressora real instalada no computador
+  (por exemplo, uma Argox), para comparar a tela com o papel.
+- **Editor:** escreva ou cole o código de uma etiqueta e veja o resultado na hora.
+
+## Mais guias
+
+| Guia                                                          | Para quê                                                                   |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [Instalar com a ajuda do Claude](docs/instalar-com-ia.md)     | Textos prontos para o Claude te guiar na instalação                        |
+| [Onde testar a impressão](docs/onde-testar.md)                | Testar na tela pelo código, na tela pelo driver da Zebra/Argox ou no papel |
+| [Usar a API](docs/usar-a-api.md)                              | Mandar etiquetas de scripts e de outros sistemas, com exemplos             |
+| [Integração com outros projetos e IAs](docs/integracao-ia.md) | Usar com o Claude Code, o Codex ou a partir de outro projeto               |
+
+---
+
+# Detalhes técnicos
+
+Esta parte é para quem vai integrar a impressora virtual com outros sistemas ou mexer no
+código.
 
 ## Como as impressões chegam
 
 ```
-OneHealth (Wine) ──► fila "Etiquetas-Virtual" (CUPS) ──┐
-Qualquer programa ──► TCP 127.0.0.1:9100 (RAW) ────────┤
-Scripts / testes ──► POST /api/jobs ───────────────────┼──► renderização ──► interface web (ao vivo)
-IA (Claude etc.) ──► MCP "imprimir_etiqueta" ───────────┘                └─► imagem de volta para a IA
+Programas ──► impressora "Etiquetas-Virtual" ──┐
+Qualquer programa ──► TCP 127.0.0.1:9100 (RAW) ─┤
+Scripts / testes ──► POST /api/jobs ────────────┼──► renderização ──► interface web (ao vivo)
+IA (Claude etc.) ──► MCP "imprimir_etiqueta" ────┘                └─► imagem de volta para a IA
 ```
 
 - **Porta RAW 9100:** a mesma porta das impressoras de rede. Cada conexão TCP é uma impressão.
-- **Fila do CUPS:** uma fila "raw" que repassa os bytes para a porta 9100. O Wine lista as
-  filas do CUPS, então programas Windows (como o OneHealth) imprimem nela normalmente.
+- **Impressora do sistema:** repassa os bytes para a porta 9100.
+  - **Ubuntu e Mac:** fila "raw" do CUPS (`socket://127.0.0.1:9100`). No Ubuntu, o Wine lista
+    as filas do CUPS, então programas Windows (como o OneHealth) imprimem nela normalmente. No
+    Mac, programas comuns mandam PDF.
+  - **Windows:** porta TCP/IP padrão `IMPRESSORA_VIRTUAL` (127.0.0.1:9100) com o driver
+    "Generic / Text Only", que repassa o código sem mexer.
+  - **Com o driver do fabricante:** filas a mais, com o driver da Zebra ou da Argox, na mesma
+    porta, para programas que imprimem "como imagem" (veja [docs/onde-testar.md](docs/onde-testar.md)).
 - **API HTTP** e **servidor MCP**, para automação e para a IA.
-
-## Instalação no Ubuntu
-
-Requisitos: Node.js 22+ e CUPS (`sudo apt install cups`).
-
-```bash
-git clone https://github.com/LuisT-ls/impressora.git
-cd impressora
-./scripts/instalar-ubuntu.sh
-```
-
-O script compila o projeto, cria o serviço `impressora-virtual` (systemd do usuário, sobe no
-login) e cria a fila **Etiquetas-Virtual** no CUPS. Depois:
-
-- abra http://127.0.0.1:9180;
-- no OneHealth, escolha a impressora **Etiquetas-Virtual** (se não aparecer, reinicie o OneHealth);
-- teste pelo terminal:
-
-```bash
-printf '^XA^FO50,50^A0N,40,40^FDTeste^FS^XZ' | lp -d Etiquetas-Virtual -o raw
-```
-
-Comandos úteis do serviço:
-
-```bash
-systemctl --user status impressora-virtual
-```
-
-```bash
-journalctl --user -u impressora-virtual -f
-```
 
 ## Interface web
 
@@ -65,7 +90,7 @@ journalctl --user -u impressora-virtual -f
   cartão de crédito no botão de ajustes, no canto direito) e "1 ponto = 1 pixel" (cada ponto da
   cabeça térmica).
 - **Ver com outra configuração:** renderiza a mesma impressão com outra linguagem, resolução ou tamanho.
-- **Imprimir de verdade:** envia os bytes originais para uma impressora do CUPS (ex.: a Argox),
+- **Imprimir de verdade:** envia os bytes originais para uma impressora real (ex.: a Argox), pelo CUPS ou pelo spool do Windows,
   para comparar a prévia com o papel.
 - **Editor:** escreva ou cole o código e veja o resultado enquanto digita.
 
@@ -118,7 +143,7 @@ veja [docs/integracao-ia.md](docs/integracao-ia.md).
 | `GET`     | `/api/jobs/:id/pages/:n.png` | Imagem da etiqueta `n`                                            |
 | `GET`     | `/api/jobs/:id/raw`          | Bytes originais (ou o PDF/imagem)                                 |
 | `POST`    | `/api/jobs/:id/render`       | Renderiza de novo com outra `language`/`dpi`/`widthMm`/`heightMm` |
-| `POST`    | `/api/jobs/:id/forward`      | Envia para uma impressora real do CUPS: `{"printer": "Argox"}`    |
+| `POST`    | `/api/jobs/:id/forward`      | Envia para uma impressora real: `{"printer": "Argox"}`            |
 | `DELETE`  | `/api/jobs/:id`, `/api/jobs` | Apaga uma ou todas                                                |
 | `GET/PUT` | `/api/settings`              | Linguagem, dpi e tamanho padrão da impressora virtual             |
 | `GET`     | `/api/events`                | Eventos ao vivo (Server-Sent Events)                              |
@@ -131,7 +156,7 @@ PDF e imagem: mande os bytes com `content-type: application/pdf`, `image/png`, `
 `image/bmp`, ou o JSON `{"base64": "..."}`. O tamanho vem da página; `widthMm` e `heightMm` são o
 tamanho da etiqueta no rolo, e a resposta avisa se a página não cabe nela. `imageDpi` (padrão
 203, a resolução do PNG que o OneHealth gera) e `copies` só valem para eles. Pela porta 9100 e
-pela fila do CUPS, o arquivo é reconhecido pelos primeiros bytes. Detalhes em
+pela impressora Etiquetas-Virtual, o arquivo é reconhecido pelos primeiros bytes. Detalhes em
 [docs/integracao-ia.md](docs/integracao-ia.md#rótulos-que-saem-pelo-driver-pdf-e-imagem).
 
 Cada página da resposta traz `marginsMm` (papel em branco até cada borda) e `overflowMm` (quanto
@@ -222,10 +247,39 @@ src/
     languages/         parsers ZPL, PPLA e PPLB/EPL → modelo comum (LabelDoc)
     barcode/           codificadores de códigos de barras
     draw.ts            desenha o LabelDoc em PNG (preto e branco, como a cabeça térmica)
-  drivers/             envio para impressoras reais via CUPS
+  drivers/             envio para impressoras reais (CUPS no Linux e no Mac, spool no Windows)
 web/                   interface (React + Vite)
-scripts/               instalação no Ubuntu
+scripts/               instalação e remoção (Ubuntu, Mac e Windows)
+docs/                  guias de instalação e de uso
 ```
+
+## Configuração
+
+Variáveis de ambiente do servidor. No modo de desenvolvimento, copie `.env.example` para `.env`.
+Os instaladores gravam as suas: no systemd (Ubuntu), no LaunchAgent (Mac) ou em
+`%LOCALAPPDATA%\impressora-virtual\impressora.env` (Windows).
+
+| Variável         | Padrão                         | O que é                                                                 |
+| ---------------- | ------------------------------ | ----------------------------------------------------------------------- |
+| `PORT`           | `9180`                         | Porta da interface e da API                                             |
+| `RAW_PORT`       | `9100`                         | Porta RAW (impressão direta); `0` desliga                               |
+| `DATA_DIR`       | pasta de dados do sistema (\*) | Onde ficam as impressões e a configuração                               |
+| `LOG_FILE`       | (nenhum)                       | Grava o log neste arquivo em vez da saída padrão                        |
+| `MAX_JOBS`       | `300`                          | Quantas impressões manter no histórico                                  |
+| `PRINTER_DRIVER` | `auto`                         | `auto` (Windows no Windows, CUPS no resto), `cups`, `windows` ou `mock` |
+
+(\*) `~/.local/share/impressora-virtual` (Linux), `~/Library/Application Support/impressora-virtual`
+(Mac) ou `%LOCALAPPDATA%\impressora-virtual` (Windows).
+
+Os instaladores aceitam `PORT` e `RAW_PORT` (ex.: `PORT=9181 ./scripts/instalar-ubuntu.sh`). No
+Ubuntu e no Mac, `FILA` muda o nome da impressora e `--sem-cups` instala sem criar impressoras;
+no Windows, `-SemImpressora` faz o mesmo.
+
+| Sistema | Instalar                     | Desinstalar                     | Liga sozinha com                     |
+| ------- | ---------------------------- | ------------------------------- | ------------------------------------ |
+| Ubuntu  | `scripts/instalar-ubuntu.sh` | `scripts/desinstalar-ubuntu.sh` | serviço do systemd do usuário        |
+| Mac     | `instalar-mac.command`       | `desinstalar-mac.command`       | LaunchAgent `impressora-virtual`     |
+| Windows | `instalar-windows.cmd`       | `desinstalar-windows.cmd`       | tarefa agendada "Impressora Virtual" |
 
 ## Licença
 

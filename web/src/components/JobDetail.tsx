@@ -197,7 +197,7 @@ export function JobDetail({ job, zoom, pxPerMm, onDeleted }: Props) {
           <p className="hint">
             {isFile
               ? 'Um PDF ou imagem só sai certo pelo driver da impressora, e o envio daqui é dos bytes crus, sem driver. Imprima pelo sistema de origem.'
-              : 'Envia os bytes originais, sem conversão, para uma impressora instalada, como a Argox no CUPS.'}
+              : 'Envia os bytes originais, sem conversão, para uma impressora instalada, como a Argox.'}
           </p>
           {isFile ? null : printers === null ? (
             <div className="panel-actions">
@@ -207,7 +207,7 @@ export function JobDetail({ job, zoom, pxPerMm, onDeleted }: Props) {
               </button>
             </div>
           ) : printers.length === 0 ? (
-            <p className="muted">Nenhuma impressora encontrada no CUPS.</p>
+            <p className="muted">Nenhuma impressora encontrada no sistema.</p>
           ) : (
             <div className="inline-form">
               <select

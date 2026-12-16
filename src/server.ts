@@ -25,7 +25,7 @@ const app = await buildApp({
   maxBodyBytes: config.MAX_JOB_MB * 1024 * 1024,
   // Em produção roda de dist/, em desenvolvimento de src/: a interface fica em dist/web.
   webDir: join(here, '..', 'dist', 'web'),
-  logger: { level: config.LOG_LEVEL },
+  logger: { level: config.LOG_LEVEL, ...(config.LOG_FILE ? { file: config.LOG_FILE } : {}) },
 });
 
 const raw =
