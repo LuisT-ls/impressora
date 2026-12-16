@@ -44,7 +44,9 @@ jobs:
         include:
           - os: windows-latest
             sistema: windows
-          - os: macos-latest
+          # O zip do Mac é montado no Linux: o GitHub às vezes fica sem Mac livre e a
+          # publicação travava. O código já é testado no Mac pelo CI de cada PR.
+          - os: ubuntu-latest
             sistema: mac
           - os: ubuntu-latest
             sistema: ubuntu
