@@ -1130,6 +1130,7 @@ input[type='number'] {
 .barcode-fail {
   color: var(--warn);
   cursor: help;
+}
 
 .update-banner {
   display: flex;
