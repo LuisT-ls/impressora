@@ -30,11 +30,14 @@ liga, desenha uma etiqueta e abre a tela. Se algo falhar, nada é publicado.
 
 ## Como o zip é montado
 
-O script [`scripts/empacotar.sh`](../scripts/empacotar.sh) roda em cada sistema, porque a
-biblioteca de desenho tem um binário diferente para cada um. Ele copia `dist/`, `docs/`,
-`scripts/` e os instaladores, instala só as dependências de uso (`npm ci --omit=dev`), tira o
-que só serve para compilar a tela e, no Mac, junta o binário dos Macs Intel ao dos Macs com
-chip Apple.
+O script [`scripts/empacotar.sh`](../scripts/empacotar.sh) copia `dist/`, `docs/`, `scripts/`
+e os instaladores, instala só as dependências de uso (`npm ci --omit=dev`) e tira o que só serve
+para compilar a tela. A biblioteca de desenho tem um binário diferente para cada sistema:
+
+- **Windows e Ubuntu:** o zip é montado no próprio sistema, e o pacote é ligado para conferir.
+- **Mac:** o zip é montado no Linux, trocando os binários do Linux pelos do Mac (chip Apple e
+  Intel). O GitHub muitas vezes fica sem Mac livre, e a publicação travava esperando. Aqui o
+  pacote não é ligado; o código já é testado no Mac pelo CI de cada PR.
 
 Num PR que mexe no empacotamento (o script, os instaladores, o workflow ou o `package.json`),
 o mesmo workflow gera os zips sem publicar, para conferir. Eles ficam por 7 dias na página da

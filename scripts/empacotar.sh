@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Monta o pacote pronto para baixar (zip), já compilado, para um sistema:
 #   ./scripts/empacotar.sh windows|mac|ubuntu
-# Roda no CI (workflow "Publicar versão"), depois de `npm ci` e `npm run build`, no próprio
-# sistema do pacote: a biblioteca de desenho (@napi-rs/canvas) tem um binário por sistema.
+# Roda no CI (workflow "Publicar versão"), depois de `npm ci` e `npm run build`. A biblioteca de
+# desenho (@napi-rs/canvas) tem um binário por sistema: o Windows e o Ubuntu são montados no
+# próprio sistema; o do Mac é montado no Linux (o GitHub nem sempre tem Mac livre), trocando os
+# binários do Linux pelos do Mac. Só dá para ligar o pacote e conferir no próprio sistema.
 # Gera pacote/impressora-virtual-<sistema>.zip com a pasta impressora-virtual/ dentro.
 set -euo pipefail
 
@@ -33,8 +35,17 @@ rm -rf "$PASTA/node_modules/react" "$PASTA/node_modules/react-dom" \
 # No Ubuntu basta o binário para glibc (o musl é do Alpine).
 [[ "$SISTEMA" == ubuntu ]] && rm -rf "$PASTA"/node_modules/@napi-rs/canvas-linux-*-musl
 
+case "$(uname -s)" in
+  Darwin) HOST=mac ;;
+  Linux) HOST=ubuntu ;;
+  *) HOST=windows ;;
+esac
+
 if [[ "$SISTEMA" == mac ]]; then
-  # O CI roda num Mac com chip Apple; junta o binário dos Macs com processador Intel.
+  # Fica só com os binários do Mac: chip Apple (arm64) e Intel (x64).
+  for dir in "$PASTA"/node_modules/@napi-rs/canvas-*; do
+    [[ "$dir" == */canvas-darwin-* ]] || rm -rf "$dir"
+  done
   versao="$(node -p "require('$PASTA/node_modules/@napi-rs/canvas/package.json').version")"
   for arq in arm64 x64; do
     destino="$PASTA/node_modules/@napi-rs/canvas-darwin-$arq"
@@ -54,6 +65,12 @@ const v = require('./package.json').version;
 require('fs').writeFileSync(process.argv[1], 'versao=' + v + '\nsistema=' + process.argv[2] + '\n');
 " "$PASTA/.pacote-pronto" "$SISTEMA"
 
+if [[ "$HOST" != "$SISTEMA" ]]; then
+  echo "==> Montado fora do $SISTEMA: o pacote não é ligado aqui (o CI testa o código no $SISTEMA)"
+  for arq in arm64 x64; do
+    ls "$PASTA"/node_modules/@napi-rs/canvas-darwin-$arq/*.node >/dev/null
+  done
+else
 echo "==> Conferindo se o pacote liga e desenha uma etiqueta"
 porta_web=19180
 dados="$(mktemp -d)"
@@ -85,6 +102,7 @@ kill $pid
 wait $pid 2>/dev/null || true
 trap - EXIT
 rm -rf "$dados"
+fi
 
 echo "==> Compactando"
 zip_nome="impressora-virtual-$SISTEMA.zip"
