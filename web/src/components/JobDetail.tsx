@@ -10,6 +10,7 @@ import {
 import { useEffect, useState } from 'react';
 import {
   api,
+  barcodeSummary,
   formatSize,
   isFileJob,
   JOB_LANGUAGE_LABELS,
@@ -156,6 +157,16 @@ export function JobDetail({ job, zoom, pxPerMm, onDeleted }: Props) {
                 </span>
                 <span>{job.settings.dpi} dpi</span>
                 {page.copies > 1 && <span>{page.copies} cópias</span>}
+                {(() => {
+                  const b = barcodeSummary(page.barcodes, isFile);
+                  return (
+                    b && (
+                      <span className={b.ok ? 'barcode-ok' : 'barcode-fail'} title={b.title}>
+                        {b.text}
+                      </span>
+                    )
+                  );
+                })()}
               </>
             }
           />

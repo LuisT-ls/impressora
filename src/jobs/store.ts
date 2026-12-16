@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NotFoundError } from '../errors.js';
-import { renderJob, type Language, type SidesMm } from '../render/index.js';
+import { renderJob, type BarcodeCheck, type Language, type SidesMm } from '../render/index.js';
 import type { JobSettings } from './settings.js';
 
 export type JobSource = 'porta-raw' | 'api' | 'mcp' | 'editor';
@@ -18,6 +18,8 @@ export interface JobPage {
   marginsMm?: SidesMm | null;
   /** Quanto o desenho passa de cada borda (ausente em impressões antigas). */
   overflowMm?: SidesMm;
+  /** Códigos de barras conferidos com um leitor (ausente em impressões antigas). */
+  barcodes?: BarcodeCheck[];
 }
 
 export interface Job {
