@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { posix, win32 } from 'node:path';
 import { z } from 'zod';
 
 /** Pasta de dados padrão de cada sistema, a mesma que os instaladores usam. */
@@ -9,12 +9,13 @@ export function defaultDataDir(
   home: string = homedir(),
 ): string {
   if (platform === 'win32') {
-    return join(env.LOCALAPPDATA ?? join(home, 'AppData', 'Local'), 'impressora-virtual');
+    const local = env.LOCALAPPDATA ?? win32.join(home, 'AppData', 'Local');
+    return win32.join(local, 'impressora-virtual');
   }
   if (platform === 'darwin') {
-    return join(home, 'Library', 'Application Support', 'impressora-virtual');
+    return posix.join(home, 'Library', 'Application Support', 'impressora-virtual');
   }
-  return join(env.XDG_DATA_HOME ?? join(home, '.local', 'share'), 'impressora-virtual');
+  return posix.join(env.XDG_DATA_HOME ?? posix.join(home, '.local', 'share'), 'impressora-virtual');
 }
 
 const envSchema = z.object({
