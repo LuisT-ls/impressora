@@ -2,7 +2,8 @@
 # Instala a impressora virtual de etiquetas no Ubuntu:
 #   1. compila o projeto;
 #   2. cria um serviço do usuário (systemd) que sobe o servidor no login;
-#   3. cria a fila "Etiquetas-Virtual" no CUPS apontando para a porta RAW.
+#   3. cria a fila "Etiquetas-Virtual" no CUPS apontando para a porta RAW e, se você quiser,
+#      uma fila a mais para cada impressora de etiquetas instalada (ex.: a Argox).
 # O Wine enxerga as filas do CUPS, então o OneHealth passa a ver a nova impressora.
 #
 # Uso: ./scripts/instalar-ubuntu.sh            (instala tudo)
@@ -75,6 +76,10 @@ if [[ $SEM_CUPS -eq 0 ]]; then
   $SUDO cupsenable "$FILA" || true
   $SUDO cupsaccept "$FILA" || true
   lpstat -v "$FILA"
+
+  # Impressoras de etiquetas já instaladas: cada uma pode ganhar uma "irmã" virtual com o mesmo
+  # driver, para ver a etiqueta exatamente como o driver a mandaria para a impressora real.
+  FILA="$FILA" PORTA_RAW="$PORTA_RAW" SUDO="$SUDO" "$DIR/scripts/filas-com-driver.sh"
 fi
 
 cat <<FIM

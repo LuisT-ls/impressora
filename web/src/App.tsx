@@ -266,7 +266,7 @@ export function App() {
                 )}
                 <dl className="routes">
                   <div>
-                    <dt>Fila do CUPS, também no Wine e no OneHealth</dt>
+                    <dt>Impressora do sistema, para qualquer programa</dt>
                     <dd>Etiquetas-Virtual</dd>
                   </div>
                   <div>

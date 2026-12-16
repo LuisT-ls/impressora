@@ -10,7 +10,15 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # Ubuntu, Windows e Mac: a impressora virtual roda nos três.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       # O repositório usa hashes SHA-256 e o actions/checkout só sabe criar
       # repositórios SHA-1, por isso o checkout é feito à mão.
@@ -19,8 +27,10 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           git init -q --object-format=sha256 .
+          # No Windows, sem isto o Git troca as quebras de linha e o Prettier reclama.
+          git config core.autocrlf false
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
-          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
           git -c http.extraheader="$auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout -q --detach FETCH_HEAD
           git log -1 --oneline
@@ -31,3 +41,17 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+      - name: Sintaxe dos instaladores (bash)
+        if: runner.os != 'Windows'
+        run: for f in scripts/*.sh *.command; do bash -n "$f"; done
+      - name: Sintaxe dos instaladores (PowerShell)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $erros = 0
+          foreach ($f in Get-ChildItem scripts\*.ps1) {
+            $e = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e) | Out-Null
+            foreach ($x in $e) { Write-Host "$($f.Name): $x"; $erros++ }
+          }
+          if ($erros) { exit 1 }

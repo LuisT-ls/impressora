@@ -240,7 +240,7 @@ export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, opts) => {
     return reply.code(204).send();
   });
 
-  // ---------- Impressoras reais (ex.: a Argox no CUPS) ----------
+  // ---------- Impressoras reais (ex.: a Argox), pelo CUPS ou pelo spool do Windows ----------
 
   app.get('/printers', async () => ({
     driver: driver.name,
