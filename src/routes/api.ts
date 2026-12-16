@@ -15,12 +15,14 @@ import {
 import type { Job, JobSource, JobStore } from '../jobs/store.js';
 import { decodeBytes, encodeString } from '../render/encoding.js';
 import { detectFile, LANGUAGES, renderJob } from '../render/index.js';
+import { currentVersion, UpdateChecker } from '../version.js';
 
 export interface ApiOptions {
   store: JobStore;
   settings: SettingsStore;
   driver: PrinterDriver;
   rawPort: number;
+  updates?: UpdateChecker;
 }
 
 const renderOptions = z.object({
@@ -156,6 +158,10 @@ export const apiRoutes: FastifyPluginAsync<ApiOptions> = async (app, opts) => {
     rawPort: opts.rawPort,
     jobs: store.list().length,
   }));
+
+  /** Versão instalada e, se a consulta estiver ligada, se há uma mais nova no GitHub. */
+  const updates = opts.updates ?? new UpdateChecker(currentVersion(), null);
+  app.get('/version', async () => updates.info());
 
   app.get('/languages', async () => LANGUAGES);
 

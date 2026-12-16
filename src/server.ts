@@ -6,6 +6,7 @@ import { createDriver } from './drivers/index.js';
 import { SettingsStore } from './jobs/settings.js';
 import { JobStore } from './jobs/store.js';
 import { createRawServer } from './raw-server.js';
+import { currentVersion, githubLatest, UpdateChecker } from './version.js';
 
 const config = loadConfig();
 const dataDir = resolve(config.DATA_DIR);
@@ -24,6 +25,7 @@ const app = await buildApp({
   // Em produção roda de dist/, em desenvolvimento de src/: a interface fica em dist/web.
   webDir: join(here, '..', 'dist', 'web'),
   logger: { level: config.LOG_LEVEL, ...(config.LOG_FILE ? { file: config.LOG_FILE } : {}) },
+  updates: new UpdateChecker(currentVersion(), config.UPDATE_CHECK ? githubLatest() : null),
 });
 
 const raw =
