@@ -1,3 +1,4 @@
+import type { ScanFormat } from '../model.js';
 import bwipjs from 'bwip-js';
 
 export interface MatrixSymbol {
@@ -32,4 +33,12 @@ export const GUARD_BARS: Record<string, number[]> = {
   ean8: [0, 1, 10, 11, 20, 21],
   upca: [0, 1, 2, 3, 14, 15, 26, 27, 28, 29],
   upce: [0, 1, 14, 15, 16],
+};
+
+/** Simbologia que o leitor reconhece em cada código EAN/UPC. */
+export const EAN_SCAN: Record<string, ScanFormat> = {
+  ean13: 'EAN13',
+  ean8: 'EAN8',
+  upca: 'UPCA',
+  upce: 'UPCE',
 };

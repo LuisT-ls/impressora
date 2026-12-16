@@ -46,6 +46,7 @@ interface PageInfo {
   copies: number;
   marginsMm?: Sides | null;
   overflowMm?: Sides;
+  barcodes?: { name: string; text: string; read: boolean }[];
 }
 
 const mm = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
@@ -113,6 +114,13 @@ function pageLines(p: PageInfo, i: number, minMarginMm?: number): string[] {
           : `  Respeita a margem mínima de ${mm.format(minMarginMm)} mm em todos os lados.`,
       );
     }
+  }
+  if (p.barcodes?.length) {
+    lines.push(
+      `  Códigos de barras conferidos com um leitor: ${p.barcodes
+        .map((b) => `${b.name} "${b.text}" ${b.read ? 'lido' : 'NÃO lido'}`)
+        .join('; ')}`,
+    );
   }
   return lines;
 }

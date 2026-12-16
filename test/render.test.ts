@@ -11,6 +11,7 @@ import {
 import { detectLanguage } from '../src/render/detect.js';
 import { decodeBytes, encodeString } from '../src/render/encoding.js';
 import { renderJob } from '../src/render/index.js';
+import { upceToUpca } from '../src/render/verify.js';
 import { parsePpla } from '../src/render/languages/ppla.js';
 import { parsePplb } from '../src/render/languages/pplb.js';
 import { decodeZplHex, parseZpl } from '../src/render/languages/zpl.js';
@@ -209,5 +210,91 @@ describe('margens e o que passa da borda', () => {
   it('etiqueta em branco não tem margens', async () => {
     const { pages } = await renderJob(Buffer.from('^XA^PW800^LL400^XZ'), settings);
     expect(pages[0]!.marginsMm).toBeNull();
+  });
+});
+
+describe('conferência dos códigos de barras com um leitor', () => {
+  const settings = { language: 'auto' as const, dpi: 203, widthMm: 100, heightMm: 120 };
+  const zpl = (body: string) => Buffer.from(`^XA^PW800^LL960${body}^XZ`, 'latin1');
+
+  it('lê de volta todas as simbologias do ZPL com o conteúdo enviado', async () => {
+    const { pages, warnings } = await renderJob(
+      zpl(
+        [
+          '^FO20,20^BY2^BCN,60,Y,N,N^FDABC-123^FS',
+          '^FO20,130^BY2^B3N,N,60,Y,N^FDA+B 12^FS',
+          '^FO20,240^BY2^B2N,60,Y,N,N^FD123456^FS',
+          '^FO420,240^BY2^BAN,60,Y,N^FDCODE93^FS',
+          '^FO20,350^BY2^BEN,60,Y,N^FD789123456789^FS',
+          '^FO420,350^BY2^B8N,60,Y,N^FD1234567^FS',
+          '^FO20,460^BY2^BUN,60,Y,N^FD01234567890^FS',
+          '^FO420,460^BY2^B9N,60,Y,N^FD0123456^FS',
+          '^FO20,570^BY2^BKN,N,60,Y,N,A,B^FD12345^FS',
+          '^FO420,570^BY2^BCN,60,Y,N,N,D^FD(01)12345678901231(10)AB1^FS',
+          '^FO20,680^BQN,2,4^FDQA,Teste QR^FS',
+          '^FO250,680^BXN,6,200^FDDM-123^FS',
+          '^FO420,680^BY2^B7N,5,0^FDPDF417^FS',
+          '^FO650,680^BON,4^FDAztec^FS',
+        ].join(''),
+      ),
+      settings,
+    );
+    expect(warnings).toEqual([]);
+    const barcodes = pages[0]!.barcodes;
+    expect(barcodes).toHaveLength(14);
+    expect(barcodes.filter((b) => !b.read)).toEqual([]);
+    expect(barcodes.map((b) => b.name)).toContain('Code 93');
+  });
+
+  it('avisa quando o código está cortado na borda', async () => {
+    const { pages, warnings } = await renderJob(
+      zpl('^FO600,20^BY2^BCN,60,Y,N,N^FDCORTADO123^FS'),
+      settings,
+    );
+    expect(pages[0]!.barcodes).toEqual([{ name: 'Code 128', text: 'CORTADO123', read: false }]);
+    expect(warnings).toContain(
+      'Code 128 "CORTADO123" não foi lido na prévia: confira se está cortado, encostado em outro desenho ou com barras finas demais',
+    );
+  });
+
+  it('avisa quando o leitor lê algo diferente do enviado', async () => {
+    // Code 128 não tem "ç": a impressora pula o caractere.
+    const { warnings } = await renderJob(
+      Buffer.from('^XA^CI28^FO20,20^BY2^BCN,60,Y,N,N^FDMAÇÃ^FS^XZ', 'utf8'),
+      settings,
+    );
+    expect(warnings).toEqual(['Code 128 "MAÇÃ": o leitor leu "MA", diferente do conteúdo enviado']);
+  });
+
+  it('avisa sobre barras finas demais para os leitores comuns', async () => {
+    const { warnings } = await renderJob(zpl('^FO20,20^BY1^BCN,60,Y,N,N^FDFINO^FS'), settings);
+    expect(warnings).toEqual([
+      'Code 128 "FINO": barras de 0,13 mm; abaixo de 0,15 mm muitos leitores não conseguem ler. Aumente a largura (no ZPL, ^BY)',
+    ]);
+  });
+
+  it('confere os códigos do PPLB e do PPLA', async () => {
+    const pplb = await renderJob(
+      Buffer.from(
+        'N\nq800\nQ400,24\nB20,20,0,1,2,4,60,B,"PPLB-1"\nB20,140,0,9,2,4,60,B,"C93"\nP1\n',
+      ),
+      settings,
+    );
+    expect(pplb.warnings).toEqual([]);
+    expect(pplb.pages[0]!.barcodes.map((b) => b.read)).toEqual([true, true]);
+
+    const ppla = await renderJob(
+      Buffer.from('\x02L\nD11\n1E3200000500050PPLA123\n1O3200000500300C93\nE\n', 'latin1'),
+      settings,
+    );
+    expect(ppla.pages[0]!.barcodes.map((b) => [b.name, b.read])).toEqual([
+      ['Code 128', true],
+      ['Code 93', true],
+    ]);
+  });
+
+  it('expande UPC-E para UPC-A', () => {
+    expect(upceToUpca('0123456')).toBe('01234500006');
+    expect(upceToUpca('0123450')).toBe('01200000345');
   });
 });

@@ -21,7 +21,7 @@ import {
   interleaved2of5Widths,
   mod10CheckDigit,
 } from '../barcode/linear.js';
-import { GUARD_BARS, linearSymbol, matrixSymbol } from '../barcode/symbols.js';
+import { EAN_SCAN, GUARD_BARS, linearSymbol, matrixSymbol } from '../barcode/symbols.js';
 import { decodeLatin1String } from '../encoding.js';
 import type {
   Anchor,
@@ -31,6 +31,7 @@ import type {
   ParseOptions,
   ParseResult,
   Rotation,
+  ScanExpectation,
 } from '../model.js';
 
 const STX = '\u0002';
@@ -301,7 +302,12 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
       glyphWidth: 10,
       glyphHeight: 18,
     };
-    const pushLinear = (widths: number[], text: string, guards?: number[]) => {
+    const pushLinear = (
+      widths: number[],
+      text: string,
+      scan: ScanExpectation,
+      guards?: number[],
+    ) => {
       const hriH = showHri ? 18 + 2 : 0;
       items.push({
         kind: 'linear',
@@ -314,18 +320,25 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
         hri: showHri ? { text, above: false, font: hriFont, gap: 2 } : undefined,
         guardBars: guards ? { indices: guards, extra: 5 * narrow } : undefined,
         reverse: false,
+        scan,
       });
     };
     const scaled = (w: number[]) => w.map((v) => v * narrow);
     try {
       switch (id.toUpperCase()) {
         case 'A':
-          pushLinear(code39Widths(data, narrow, wide), `*${data}*`);
+          pushLinear(code39Widths(data, narrow, wide), `*${data}*`, {
+            format: 'Code39',
+            text: data,
+          });
           break;
         case 'E': {
           // Code 128: subconjunto automático (CALIBRAR com leitura real).
           const tokens = autoCode128Tokens(data);
-          pushLinear(scaled(code128Widths(encodeCode128Tokens(tokens).codewords)), data);
+          pushLinear(scaled(code128Widths(encodeCode128Tokens(tokens).codewords)), data, {
+            format: 'Code128',
+            text: data,
+          });
           break;
         }
         case 'Q': {
@@ -334,13 +347,20 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
             { kind: 'fnc', n: 1 } as const,
             ...autoCode128Tokens(data).filter((t) => t.kind !== 'start'),
           ];
-          pushLinear(scaled(code128Widths(encodeCode128Tokens(tokens).codewords)), data);
+          pushLinear(scaled(code128Widths(encodeCode128Tokens(tokens).codewords)), data, {
+            format: 'Code128',
+            text: data,
+          });
           break;
         }
         case 'D':
         case 'J': {
           const digits = id.toUpperCase() === 'J' ? data + mod10CheckDigit(data) : data;
-          pushLinear(interleaved2of5Widths(digits, narrow, wide), digits);
+          const padded = digits.length % 2 ? `0${digits}` : digits;
+          pushLinear(interleaved2of5Widths(digits, narrow, wide), digits, {
+            format: 'ITF',
+            text: digits === data ? padded : padded.slice(0, -1),
+          });
           break;
         }
         case 'F':
@@ -353,17 +373,23 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
           pushLinear(
             scaled(linearSymbol(bcid, body)),
             body + mod10CheckDigit(body),
+            { format: EAN_SCAN[bcid]!, text: body },
             GUARD_BARS[bcid],
           );
           break;
         }
         case 'O':
-          pushLinear(scaled(linearSymbol('code93', data)), data);
+          // O Code 93 sempre leva os dois caracteres de verificação; sem eles o leitor não lê.
+          pushLinear(scaled(linearSymbol('code93', data, { includecheck: true })), data, {
+            format: 'Code93',
+            text: data,
+          });
           break;
         case 'I':
           pushLinear(
             linearSymbol('rationalizedCodabar', data).map((v) => (v > 1 ? wide : narrow)),
             data,
+            { format: 'Codabar', text: data },
           );
           break;
         case 'W': {
@@ -372,11 +398,15 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
           const payload = decodeLatin1String(rawData.slice(2), 'cp850');
           const size = Math.max(1, multiplier(c));
           let symbol;
+          let scan: ScanExpectation;
           if (sub === '1D') {
             const m = /^([HQML])([AM]),?(.*)$/s.exec(payload);
-            symbol = matrixSymbol('qrcode', m ? m[3]! : payload, { eclevel: m ? m[1]! : 'M' });
+            const text = m ? m[3]! : payload;
+            symbol = matrixSymbol('qrcode', text, { eclevel: m ? m[1]! : 'M' });
+            scan = { format: 'QRCode', text };
           } else if (sub === '1c' || sub === '1C') {
             symbol = matrixSymbol('datamatrix', payload);
+            scan = { format: 'DataMatrix', text: payload };
           } else {
             warnings.add(`Código 2D W${sub} não suportado`);
             break;
@@ -392,6 +422,7 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
             moduleWidth: size,
             moduleHeight: size,
             reverse: false,
+            scan,
           });
           break;
         }
@@ -408,6 +439,7 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
             moduleWidth: narrow,
             moduleHeight: mh,
             reverse: false,
+            scan: { format: 'PDF417', text: data },
           });
           break;
         }

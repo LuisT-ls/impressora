@@ -25,6 +25,42 @@ export interface JobPage {
   copies: number;
   /** Papel em branco até cada borda; null se saiu em branco (ausente em impressões antigas). */
   marginsMm?: Sides | null;
+  /** Códigos de barras conferidos com um leitor (ausente em impressões antigas). */
+  barcodes?: BarcodeCheck[];
+}
+
+export interface BarcodeCheck {
+  name: string;
+  text: string;
+  read: boolean;
+}
+
+/**
+ * Resumo da leitura dos códigos de barras para a legenda, com a lista completa na dica.
+ * No código, conta quantos o leitor leu; em PDF e imagem, mostra quantos encontrou.
+ */
+export function barcodeSummary(
+  barcodes: BarcodeCheck[] | undefined,
+  isFile: boolean,
+): { text: string; title: string; ok: boolean } | null {
+  if (!barcodes || barcodes.length === 0) return null;
+  const title = barcodes.map((b) => `${b.read ? '✓' : '✗'} ${b.name}: ${b.text}`).join('\n');
+  const n = barcodes.length;
+  if (isFile) {
+    return {
+      text: n === 1 ? '1 código de barras lido' : `${n} códigos de barras lidos`,
+      title,
+      ok: true,
+    };
+  }
+  const read = barcodes.filter((b) => b.read).length;
+  const text =
+    n === 1
+      ? read
+        ? 'Código de barras lido'
+        : 'Código de barras não lido'
+      : `${read} de ${n} códigos de barras lidos`;
+  return { text, title, ok: read === n };
 }
 
 export interface Job {
