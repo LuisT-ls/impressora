@@ -1123,3 +1123,11 @@ input[type='number'] {
     gap: 4px;
   }
 }
+.barcode-ok {
+  color: var(--positive);
+  cursor: help;
+}
+.barcode-fail {
+  color: var(--warn);
+  cursor: help;
+}

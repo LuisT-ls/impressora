@@ -111,6 +111,29 @@ export interface BitmapItem {
   reverse: boolean;
 }
 
+/** Simbologias que a prévia sabe conferir com um leitor de código de barras. */
+export type ScanFormat =
+  | 'Code128'
+  | 'Code39'
+  | 'ITF'
+  | 'EAN13'
+  | 'EAN8'
+  | 'UPCA'
+  | 'UPCE'
+  | 'Code93'
+  | 'Codabar'
+  | 'QRCode'
+  | 'DataMatrix'
+  | 'PDF417'
+  | 'Aztec';
+
+/** O que um leitor deveria ler neste código: a simbologia e o conteúdo enviado. */
+export interface ScanExpectation {
+  format: ScanFormat;
+  /** Conteúdo sem dígito verificador (o leitor pode devolvê-lo a mais). */
+  text: string;
+}
+
 /** Código de barras 1D já codificado em módulos: lista de larguras alternando barra/espaço. */
 export interface LinearBarcodeItem {
   kind: 'linear';
@@ -127,6 +150,7 @@ export interface LinearBarcodeItem {
   reverse: boolean;
   /** Ex.: EAN/UPC com barras-guia mais longas. Índices de barras (pares) que descem mais. */
   guardBars?: { indices: number[]; extra: number };
+  scan?: ScanExpectation;
 }
 
 /** Código 2D (ou qualquer símbolo) gerado como matriz de módulos. */
@@ -143,6 +167,7 @@ export interface MatrixBarcodeItem {
   moduleWidth: number;
   moduleHeight: number;
   reverse: boolean;
+  scan?: ScanExpectation;
 }
 
 export type LabelItem =

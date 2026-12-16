@@ -13,7 +13,7 @@ import {
   mod10CheckDigit,
   type Code128Token,
 } from '../barcode/linear.js';
-import { GUARD_BARS, linearSymbol, matrixSymbol } from '../barcode/symbols.js';
+import { EAN_SCAN, GUARD_BARS, linearSymbol, matrixSymbol } from '../barcode/symbols.js';
 import { decodeLatin1String, type Encoding } from '../encoding.js';
 import type {
   FontSpec,
@@ -22,6 +22,7 @@ import type {
   ParseOptions,
   ParseResult,
   Rotation,
+  ScanExpectation,
 } from '../model.js';
 
 /** Fontes residentes: largura e altura da célula em dots (com espaçamento). */
@@ -363,7 +364,7 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
     const height = Math.max(1, num(hs, 50));
     const showHri = (hr ?? 'N').toUpperCase() === 'B';
     const hriFont = fixedFont('2', 1, 1);
-    const push = (widths: number[], hriText: string, guards?: number[]) =>
+    const push = (widths: number[], hriText: string, scan: ScanExpectation, guards?: number[]) =>
       items.push({
         kind: 'linear',
         x,
@@ -375,6 +376,7 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
         hri: showHri ? { text: hriText, above: false, font: hriFont, gap: 2 } : undefined,
         guardBars: guards ? { indices: guards, extra: 5 * narrow } : undefined,
         reverse: false,
+        scan,
       });
     const scaled = (w: number[]) => w.map((v) => v * narrow);
     try {
@@ -392,18 +394,28 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
         } else {
           tokens = autoCode128Tokens(data);
         }
-        push(scaled(code128Widths(encodeCode128Tokens(tokens).codewords)), data);
+        push(scaled(code128Widths(encodeCode128Tokens(tokens).codewords)), data, {
+          format: 'Code128',
+          text: data,
+        });
       } else if (type === '3' || type === '3C') {
         const full = type === '3C' ? data + code39CheckDigit(data.toUpperCase()) : data;
-        push(code39Widths(full, narrow, wide), full);
+        push(code39Widths(full, narrow, wide), full, { format: 'Code39', text: data });
       } else if (type === '9') {
-        push(scaled(linearSymbol('code93', data)), data);
+        // O Code 93 sempre leva os dois caracteres de verificação; sem eles o leitor não lê.
+        push(scaled(linearSymbol('code93', data, { includecheck: true })), data, {
+          format: 'Code93',
+          text: data,
+        });
       } else if (type === '2' || type === '2C' || type === '2D') {
         const digits = type === '2' ? data : data + mod10CheckDigit(data);
-        push(interleaved2of5Widths(digits, narrow, wide), digits);
+        push(interleaved2of5Widths(digits, narrow, wide), digits, {
+          format: 'ITF',
+          text: data.length % 2 === (type === '2' ? 1 : 0) ? `0${data}` : data,
+        });
       } else if (type === 'K') {
         const w = linearSymbol('rationalizedCodabar', data).map((v) => (v > 1 ? wide : narrow));
-        push(w, data);
+        push(w, data, { format: 'Codabar', text: data });
       } else if (
         type.startsWith('E3') ||
         type.startsWith('E8') ||
@@ -419,7 +431,12 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
               : 'upce';
         const len = { ean13: 12, ean8: 7, upca: 11, upce: 7 }[bcid]!;
         const body = data.replace(/\D/g, '').slice(0, len).padStart(len, '0');
-        push(scaled(linearSymbol(bcid, body)), body + mod10CheckDigit(body), GUARD_BARS[bcid]);
+        push(
+          scaled(linearSymbol(bcid, body)),
+          body + mod10CheckDigit(body),
+          { format: EAN_SCAN[bcid]!, text: body },
+          GUARD_BARS[bcid],
+        );
         if (type.length > 2 && type[2] !== '0')
           warnings.add('Adicionais (add-on) de EAN/UPC não são desenhados');
       } else {
@@ -448,6 +465,7 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
       if (t === 'Q') {
         const size = Math.max(1, num(opt('s'), 3));
         const eclevel = (opt('e') ?? 'M').toUpperCase();
+        const scan: ScanExpectation = { format: 'QRCode', text: data };
         const symbol = matrixSymbol('qrcode', data, {
           eclevel: 'LMQH'.includes(eclevel) ? eclevel : 'M',
         });
@@ -461,10 +479,12 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
           moduleWidth: size,
           moduleHeight: size,
           reverse: false,
+          scan,
         });
       } else if (t === 'D') {
         const size = Math.max(1, num(opt('h'), 4));
         const symbol = matrixSymbol('datamatrix', data);
+        const scan: ScanExpectation = { format: 'DataMatrix', text: data };
         items.push({
           kind: 'matrix',
           x,
@@ -475,9 +495,11 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
           moduleWidth: size,
           moduleHeight: size,
           reverse: false,
+          scan,
         });
       } else if (t === 'P') {
         const symbol = matrixSymbol('pdf417', data, { rowmult: 1 });
+        const scan: ScanExpectation = { format: 'PDF417', text: data };
         const mw = Math.max(1, num(opt('x'), 2));
         const mh = Math.max(1, num(opt('y'), mw * 3));
         items.push({
@@ -490,10 +512,12 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
           moduleWidth: mw,
           moduleHeight: mh,
           reverse: false,
+          scan,
         });
       } else if (t === 'A') {
         const size = Math.max(1, num(opt('s'), 4));
         const symbol = matrixSymbol('azteccode', data);
+        const scan: ScanExpectation = { format: 'Aztec', text: data };
         items.push({
           kind: 'matrix',
           x,
@@ -504,6 +528,7 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
           moduleWidth: size,
           moduleHeight: size,
           reverse: false,
+          scan,
         });
       } else {
         warnings.add(`Código 2D "${type}" não suportado`);

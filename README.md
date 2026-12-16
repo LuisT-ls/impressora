@@ -163,6 +163,10 @@ Cada página da resposta traz `marginsMm` (papel em branco até cada borda) e `o
 o desenho passa da borda e seria cortado), em mm, com `top`, `right`, `bottom` e `left`. O que
 passa da borda também vira aviso.
 
+`barcodes` lista os códigos de barras da página conferidos com um leitor: `name` (ex.: `Code 128`),
+`text` e `read`. No código, cada código enviado aparece com `read: false` se o leitor não o leu ou
+leu outro conteúdo; em PDF e imagem, a lista traz o que o leitor encontrou.
+
 ```bash
 curl -X POST http://127.0.0.1:9180/api/jobs -H 'content-type: application/json' \
   -d '{"code": "^XA^CI28^FO40,40^A0N,40,40^FDOlá^FS^XZ", "dpi": 203, "widthMm": 60, "heightMm": 40}'
@@ -189,6 +193,20 @@ Code 93, Codabar, QR `W1D`, DataMatrix `W1c`, PDF417) e linhas/caixas (`X`).
 PNG, JPEG e BMP são lidos a 203 dpi, ou no `imageDpi` informado.
 
 Comandos não suportados aparecem como **avisos** na interface e na resposta da IA.
+
+### Conferência dos códigos de barras
+
+Depois de desenhar a etiqueta, a prévia lê cada código de barras com um leitor (zxing, o mesmo
+motor de muitos aplicativos de celular) e confere com o conteúdo enviado. Aparece um aviso quando
+o código não é lido (cortado na borda, encostado em outro desenho) ou quando o leitor lê outra
+coisa (por exemplo, um "ç" que o Code 128 não aceita). Também avisa quando as barras têm menos de
+0,15 mm, ou os módulos de um código 2D menos de 0,2 mm, porque muitos leitores falham nessa
+espessura. Na legenda da etiqueta aparece quantos códigos foram lidos; passe o mouse para ver o
+conteúdo de cada um.
+
+A imagem da prévia é perfeita; no papel, a cabeça de impressão e a fita podem engrossar ou
+falhar as barras. Um código que a prévia lê ainda pode falhar no papel, mas um que a prévia não lê
+quase certamente falha.
 
 ### Limitações conhecidas
 
