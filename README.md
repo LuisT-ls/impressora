@@ -20,6 +20,9 @@ leva uns 10 minutos.
 | Mac (macOS 13 ou mais) | [Instalar no Mac](docs/instalar-mac.md)         | Abrir `instalar-mac.command`           |
 | Ubuntu e Linux Mint    | [Instalar no Ubuntu](docs/instalar-ubuntu.md)   | Três comandos no Terminal              |
 
+Prefere ter ajuda? Em [Instalar com a ajuda do Claude](docs/instalar-com-ia.md) há um texto
+pronto para cada sistema: é só colar numa conversa com o Claude, e ele te guia (ou faz por você).
+
 Nos três, a instalação cria a impressora **Etiquetas-Virtual**, que aparece na lista de
 impressoras de todos os programas, e deixa a impressora virtual ligando sozinha quando você
 entra no computador.
@@ -47,6 +50,7 @@ O que dá para fazer na tela:
 
 | Guia                                                          | Para quê                                                                   |
 | ------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [Instalar com a ajuda do Claude](docs/instalar-com-ia.md)     | Textos prontos para o Claude te guiar na instalação                        |
 | [Onde testar a impressão](docs/onde-testar.md)                | Testar na tela pelo código, na tela pelo driver da Zebra/Argox ou no papel |
 | [Usar a API](docs/usar-a-api.md)                              | Mandar etiquetas de scripts e de outros sistemas, com exemplos             |
 | [Integração com outros projetos e IAs](docs/integracao-ia.md) | Usar com o Claude Code, o Codex ou a partir de outro projeto               |
