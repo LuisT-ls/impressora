@@ -7,6 +7,11 @@ export interface RawServerOptions {
   idleMs?: number;
   maxBytes: number;
   onJob: (data: Buffer, client: string) => void | Promise<void>;
+  /**
+   * Cria, para cada conexão, quem responde às perguntas de status (ex.: ZPL ~HS). Recebe cada
+   * pedaço de dados e devolve o que escrever de volta na hora.
+   */
+  responder?: () => (chunk: Buffer) => string[];
   onError?: (error: Error) => void;
 }
 
@@ -21,6 +26,7 @@ export function createRawServer(options: RawServerOptions): Server {
     const chunks: Buffer[] = [];
     let size = 0;
     let done = false;
+    const respond = options.responder?.();
     const finish = () => {
       if (done) return;
       done = true;
@@ -41,6 +47,9 @@ export function createRawServer(options: RawServerOptions): Server {
         return;
       }
       chunks.push(chunk);
+      for (const reply of respond?.(chunk) ?? []) {
+        if (!socket.destroyed && socket.writable) socket.write(reply, 'latin1');
+      }
     });
     socket.on('timeout', () => {
       finish();

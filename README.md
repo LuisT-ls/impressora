@@ -165,6 +165,20 @@ PNG, JPEG e BMP são lidos a 203 dpi, ou no `imageDpi` informado.
 
 Comandos não suportados aparecem como **avisos** na interface e na resposta da IA.
 
+### Perguntas de status
+
+Alguns programas perguntam à impressora se ela está pronta antes de mandar a etiqueta. Pela porta
+9100, a impressora virtual responde na hora, sempre dizendo que está tudo em ordem (com papel, sem
+pausa, cabeça fechada):
+
+- **ZPL `~HS`:** as três linhas de status da Zebra; o comprimento da etiqueta vem da configuração.
+- **ZPL `~HI`:** identificação, com o modelo `IMPRESSORA-VIRTUAL` e os pontos por mm da resolução.
+- **PPLA `<SOH>A`:** as 8 letras de status, todas `N` (nenhum erro).
+
+Uma conexão que só traz perguntas de status não vira impressão no histórico. A resposta vale para
+programas que se conectam direto à porta 9100; quem imprime por uma fila do Windows ou do CUPS
+normalmente não faz essa pergunta, porque a fila não devolve a resposta ao programa.
+
 ### Limitações conhecidas
 
 - **Fontes:** as fontes internas das impressoras são proprietárias (ex.: a CG Triumvirate da
