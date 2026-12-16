@@ -41,3 +41,17 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+      - name: Sintaxe dos instaladores (bash)
+        if: runner.os != 'Windows'
+        run: for f in scripts/*.sh *.command; do bash -n "$f"; done
+      - name: Sintaxe dos instaladores (PowerShell)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $erros = 0
+          foreach ($f in Get-ChildItem scripts\*.ps1) {
+            $e = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e) | Out-Null
+            foreach ($x in $e) { Write-Host "$($f.Name): $x"; $erros++ }
+          }
+          if ($erros) { exit 1 }
