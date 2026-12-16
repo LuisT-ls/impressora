@@ -39,6 +39,8 @@ const envSchema = z.object({
    * e no Mac), "cups", "windows" ou "mock" (simulado).
    */
   PRINTER_DRIVER: z.enum(['auto', 'cups', 'windows', 'mock']).default('auto'),
+  /** Consulta no GitHub se há versão nova, para avisar na tela. "false" desliga. */
+  UPDATE_CHECK: z.stringbool().default(true),
 });
 
 export type Config = z.infer<typeof envSchema>;

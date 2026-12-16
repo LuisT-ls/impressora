@@ -124,8 +124,17 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+export interface VersionInfo {
+  current: string;
+  latest: string | null;
+  newer: boolean;
+  releaseUrl: string | null;
+  updateGuide: string;
+}
+
 export const api = {
   health: () => request<{ status: string; rawPort: number; jobs: number }>('/api/health'),
+  version: () => request<VersionInfo>('/api/version'),
   settings: () => request<Settings>('/api/settings'),
   saveSettings: (s: Partial<Settings>) =>
     request<Settings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) }),

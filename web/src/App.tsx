@@ -1,15 +1,18 @@
 import { Grid3x3, Maximize2, Ruler, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, formatSize, subscribe, type Job, type Settings } from './api';
+import { api, formatSize, subscribe, type Job, type Settings, type VersionInfo } from './api';
 import { Editor } from './components/Editor';
 import { ICON } from './components/icons';
 import { JobDetail } from './components/JobDetail';
 import { JobList } from './components/JobList';
 import { LabelView, type ZoomMode } from './components/LabelView';
 import { SettingsForm } from './components/SettingsForm';
+import { UpdateBanner } from './components/UpdateBanner';
 
 const CSS_PX_PER_MM = 96 / 25.4;
 const CALIBRATION_KEY = 'impressora.calibracao';
+/** Versão nova cujo aviso a pessoa fechou (não avisa de novo dela). */
+const HIDDEN_VERSION_KEY = 'impressora.versaoIgnorada';
 /** Cartão de crédito ISO/IEC 7810 ID-1: a régua que todo mundo tem na carteira. */
 const CARD_MM = { w: 85.6, h: 53.98, r: 3.18 };
 
@@ -40,6 +43,10 @@ export function App() {
     () => Number(localStorage.getItem(CALIBRATION_KEY)) || 1,
   );
   const [showSettings, setShowSettings] = useState(false);
+  const [version, setVersion] = useState<VersionInfo | null>(null);
+  const [hiddenVersion, setHiddenVersion] = useState(() =>
+    localStorage.getItem(HIDDEN_VERSION_KEY),
+  );
   const [follow, setFollow] = useState(true);
   const followRef = useRef(follow);
   useEffect(() => {
@@ -76,6 +83,16 @@ export function App() {
   }, [load]);
 
   useEffect(() => localStorage.setItem(CALIBRATION_KEY, String(calibration)), [calibration]);
+
+  useEffect(() => {
+    api.version().then(setVersion, () => {});
+  }, []);
+  const showUpdate = version?.newer === true && version.latest !== hiddenVersion;
+  const hideUpdate = () => {
+    if (!version?.latest) return;
+    localStorage.setItem(HIDDEN_VERSION_KEY, version.latest);
+    setHiddenVersion(version.latest);
+  };
 
   const saveSettings = async (s: Settings) => {
     setSettings(s);
@@ -155,60 +172,65 @@ export function App() {
         </div>
       </header>
 
-      {showSettings && settings && (
-        <section className="settings-sheet" aria-label="Configuração">
-          <div className="sheet-block">
-            <h3>Impressora virtual</h3>
-            <p className="hint">
-              Vale para o que chega pela porta {port} e pela API sem opções. O tamanho definido no
-              código tem prioridade.
-            </p>
-            <SettingsForm value={settings} onChange={saveSettings} />
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={follow}
-                onChange={(e) => setFollow(e.target.checked)}
-              />
-              Abrir automaticamente cada nova impressão
-            </label>
-          </div>
-          <div className="sheet-block">
-            <h3>Calibrar o tamanho real</h3>
-            <p className="hint">
-              Encoste um cartão de crédito na tela e ajuste até o contorno ter o mesmo tamanho.
-            </p>
-            <div
-              className="card-outline"
-              style={{
-                width: CARD_MM.w * pxPerMm,
-                height: CARD_MM.h * pxPerMm,
-                borderRadius: CARD_MM.r * pxPerMm,
-              }}
-            >
-              <span>85,6 × 54 mm</span>
-            </div>
-            <div className="range">
-              <input
-                type="range"
-                min={0.6}
-                max={1.6}
-                step={0.005}
-                value={calibration}
-                onChange={(e) => setCalibration(Number(e.target.value))}
-                aria-label="Fator de calibração"
-              />
-              <span className="meta">{calibration.toFixed(3).replace('.', ',')}×</span>
-            </div>
-          </div>
-          <button
-            className="button icon ghost sheet-close"
-            aria-label="Fechar"
-            onClick={() => setShowSettings(false)}
-          >
-            <X {...ICON} />
-          </button>
-        </section>
+      {(showUpdate || (showSettings && settings)) && (
+        <div className="sheets">
+          {showUpdate && <UpdateBanner info={version} onDismiss={hideUpdate} />}
+          {showSettings && settings && (
+            <section className="settings-sheet" aria-label="Configuração">
+              <div className="sheet-block">
+                <h3>Impressora virtual</h3>
+                <p className="hint">
+                  Vale para o que chega pela porta {port} e pela API sem opções. O tamanho definido
+                  no código tem prioridade.
+                </p>
+                <SettingsForm value={settings} onChange={saveSettings} />
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={follow}
+                    onChange={(e) => setFollow(e.target.checked)}
+                  />
+                  Abrir automaticamente cada nova impressão
+                </label>
+              </div>
+              <div className="sheet-block">
+                <h3>Calibrar o tamanho real</h3>
+                <p className="hint">
+                  Encoste um cartão de crédito na tela e ajuste até o contorno ter o mesmo tamanho.
+                </p>
+                <div
+                  className="card-outline"
+                  style={{
+                    width: CARD_MM.w * pxPerMm,
+                    height: CARD_MM.h * pxPerMm,
+                    borderRadius: CARD_MM.r * pxPerMm,
+                  }}
+                >
+                  <span>85,6 × 54 mm</span>
+                </div>
+                <div className="range">
+                  <input
+                    type="range"
+                    min={0.6}
+                    max={1.6}
+                    step={0.005}
+                    value={calibration}
+                    onChange={(e) => setCalibration(Number(e.target.value))}
+                    aria-label="Fator de calibração"
+                  />
+                  <span className="meta">{calibration.toFixed(3).replace('.', ',')}×</span>
+                </div>
+              </div>
+              <button
+                className="button icon ghost sheet-close"
+                aria-label="Fechar"
+                onClick={() => setShowSettings(false)}
+              >
+                <X {...ICON} />
+              </button>
+            </section>
+          )}
+        </div>
       )}
 
       {tab === 'jobs' ? (

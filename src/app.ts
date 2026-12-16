@@ -8,6 +8,7 @@ import { AppError } from './errors.js';
 import type { SettingsStore } from './jobs/settings.js';
 import type { JobStore } from './jobs/store.js';
 import { apiRoutes } from './routes/api.js';
+import type { UpdateChecker } from './version.js';
 
 export interface BuildAppOptions {
   store: JobStore;
@@ -18,6 +19,8 @@ export interface BuildAppOptions {
   /** Pasta com a interface web compilada (dist/web). */
   webDir?: string;
   logger?: FastifyServerOptions['logger'];
+  /** Avisa se há versão nova. Sem ele, /api/version só informa a versão instalada. */
+  updates?: UpdateChecker;
 }
 
 export async function buildApp(opts: BuildAppOptions) {
@@ -49,6 +52,7 @@ export async function buildApp(opts: BuildAppOptions) {
     settings: opts.settings,
     driver: opts.driver,
     rawPort: opts.rawPort ?? 0,
+    updates: opts.updates,
   });
 
   const webDir = opts.webDir;

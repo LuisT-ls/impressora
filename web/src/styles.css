@@ -1131,3 +1131,21 @@ input[type='number'] {
   color: var(--warn);
   cursor: help;
 }
+
+.update-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-deep));
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+}
+.update-banner > svg {
+  flex: none;
+  color: var(--accent);
+}
+.update-banner p {
+  flex: 1;
+  margin: 0;
+}

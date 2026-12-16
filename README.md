@@ -278,17 +278,23 @@ Variáveis de ambiente do servidor. No modo de desenvolvimento, copie `.env.exam
 Os instaladores gravam as suas: no systemd (Ubuntu), no LaunchAgent (Mac) ou em
 `%LOCALAPPDATA%\impressora-virtual\impressora.env` (Windows).
 
-| Variável         | Padrão                         | O que é                                                                 |
-| ---------------- | ------------------------------ | ----------------------------------------------------------------------- |
-| `PORT`           | `9180`                         | Porta da interface e da API                                             |
-| `RAW_PORT`       | `9100`                         | Porta RAW (impressão direta); `0` desliga                               |
-| `DATA_DIR`       | pasta de dados do sistema (\*) | Onde ficam as impressões e a configuração                               |
-| `LOG_FILE`       | (nenhum)                       | Grava o log neste arquivo em vez da saída padrão                        |
-| `MAX_JOBS`       | `300`                          | Quantas impressões manter no histórico                                  |
-| `PRINTER_DRIVER` | `auto`                         | `auto` (Windows no Windows, CUPS no resto), `cups`, `windows` ou `mock` |
+| Variável         | Padrão                         | O que é                                                                   |
+| ---------------- | ------------------------------ | ------------------------------------------------------------------------- |
+| `PORT`           | `9180`                         | Porta da interface e da API                                               |
+| `RAW_PORT`       | `9100`                         | Porta RAW (impressão direta); `0` desliga                                 |
+| `DATA_DIR`       | pasta de dados do sistema (\*) | Onde ficam as impressões e a configuração                                 |
+| `LOG_FILE`       | (nenhum)                       | Grava o log neste arquivo em vez da saída padrão                          |
+| `MAX_JOBS`       | `300`                          | Quantas impressões manter no histórico                                    |
+| `PRINTER_DRIVER` | `auto`                         | `auto` (Windows no Windows, CUPS no resto), `cups`, `windows` ou `mock`   |
+| `UPDATE_CHECK`   | `true`                         | Consulta no GitHub se há versão nova para avisar na tela; `false` desliga |
 
 (\*) `~/.local/share/impressora-virtual` (Linux), `~/Library/Application Support/impressora-virtual`
 (Mac) ou `%LOCALAPPDATA%\impressora-virtual` (Windows).
+
+**Aviso de versão nova:** quando há uma versão publicada mais nova que a instalada, a tela mostra
+um aviso com o link para o guia de atualização do seu sistema. O servidor consulta o GitHub no
+máximo a cada 6 horas (só o número da versão, nada é enviado) e, sem internet, simplesmente não
+avisa. `GET /api/version` devolve a versão instalada e a mais nova.
 
 Os instaladores aceitam `PORT` e `RAW_PORT` (ex.: `PORT=9181 ./scripts/instalar-ubuntu.sh`). No
 Ubuntu e no Mac, `FILA` muda o nome da impressora e `--sem-cups` instala sem criar impressoras;
