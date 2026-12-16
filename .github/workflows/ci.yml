@@ -10,7 +10,15 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # Ubuntu, Windows e Mac: a impressora virtual roda nos três.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       # O repositório usa hashes SHA-256 e o actions/checkout só sabe criar
       # repositórios SHA-1, por isso o checkout é feito à mão.
@@ -19,8 +27,10 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           git init -q --object-format=sha256 .
+          # No Windows, sem isto o Git troca as quebras de linha e o Prettier reclama.
+          git config core.autocrlf false
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
-          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
           git -c http.extraheader="$auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout -q --detach FETCH_HEAD
           git log -1 --oneline

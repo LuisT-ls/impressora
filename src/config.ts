@@ -1,4 +1,21 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
+
+/** Pasta de dados padrão de cada sistema, a mesma que os instaladores usam. */
+export function defaultDataDir(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = homedir(),
+): string {
+  if (platform === 'win32') {
+    return join(env.LOCALAPPDATA ?? join(home, 'AppData', 'Local'), 'impressora-virtual');
+  }
+  if (platform === 'darwin') {
+    return join(home, 'Library', 'Application Support', 'impressora-virtual');
+  }
+  return join(env.XDG_DATA_HOME ?? join(home, '.local', 'share'), 'impressora-virtual');
+}
 
 const envSchema = z.object({
   /** Endereço da interface web e da API. */
@@ -7,15 +24,20 @@ const envSchema = z.object({
   /** Porta da impressora virtual (impressão RAW, como a porta 9100 das impressoras de rede). 0 desliga. */
   RAW_HOST: z.string().default('127.0.0.1'),
   RAW_PORT: z.coerce.number().int().min(0).max(65535).default(9100),
-  /** Pasta onde ficam as impressões recebidas e as configurações. */
-  DATA_DIR: z.string().default('./data'),
+  /** Pasta onde ficam as impressões recebidas e as configurações (padrão: a do sistema). */
+  DATA_DIR: z.string().default(() => defaultDataDir()),
   /** Quantas impressões manter no histórico. */
   MAX_JOBS: z.coerce.number().int().positive().default(300),
   /** Tamanho máximo de uma impressão recebida, em MB. */
   MAX_JOB_MB: z.coerce.number().positive().default(20),
+  /** Grava o log neste arquivo em vez da saída padrão (no Windows e no Mac não há journalctl). */
+  LOG_FILE: z.string().optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  /** Como enviar para impressoras reais (ex.: a Argox): "cups" ou "mock". */
-  PRINTER_DRIVER: z.enum(['cups', 'mock']).default('cups'),
+  /**
+   * Como enviar para impressoras reais (ex.: a Argox): "auto" (Windows no Windows, CUPS no Linux
+   * e no Mac), "cups", "windows" ou "mock" (simulado).
+   */
+  PRINTER_DRIVER: z.enum(['auto', 'cups', 'windows', 'mock']).default('auto'),
 });
 
 export type Config = z.infer<typeof envSchema>;
