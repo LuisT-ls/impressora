@@ -3,6 +3,9 @@
 Guia passo a passo para o **macOS**, sem precisar saber programar. Leva uns 10 minutos.
 [Voltar ao início](../README.md)
 
+> Prefere que o Claude te acompanhe? Copie o texto pronto em
+> [Instalar com a ajuda do Claude](instalar-com-ia.md#mac) e cole numa conversa com ele.
+
 ## Do que você precisa
 
 - Um Mac com macOS 13 (Ventura) ou mais novo, com chip Apple (M1, M2...) ou Intel.

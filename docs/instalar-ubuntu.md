@@ -3,6 +3,9 @@
 Guia passo a passo para o **Ubuntu** (e outros Linux parecidos, como o Linux Mint), sem
 precisar saber programar. Leva uns 10 minutos. [Voltar ao início](../README.md)
 
+> Prefere que o Claude te acompanhe? Copie o texto pronto em
+> [Instalar com a ajuda do Claude](instalar-com-ia.md#ubuntu-e-outros-linux-parecidos) e cole numa conversa com ele.
+
 ## Do que você precisa
 
 - Um computador com **Ubuntu** (o guia foi feito para ele; outras versões do Linux parecidas
