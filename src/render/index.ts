@@ -4,6 +4,7 @@ import { DEFAULT_IMAGE_DPI, detectFile, renderFile } from './files.js';
 import { parsePpla } from './languages/ppla.js';
 import { parsePplb } from './languages/pplb.js';
 import { parseZpl } from './languages/zpl.js';
+import { verifyBarcodes, type BarcodeCheck } from './verify.js';
 import {
   dotsToMm,
   mmToDots,
@@ -16,6 +17,7 @@ import {
 export type { CommandLanguage, Language } from './model.js';
 export { detectLanguage } from './detect.js';
 export { detectFile, DEFAULT_IMAGE_DPI } from './files.js';
+export type { BarcodeCheck } from './verify.js';
 
 export const LANGUAGES: Record<Language, string> = {
   zpl: 'ZPL (Zebra)',
@@ -55,6 +57,11 @@ export interface RenderedPage {
   marginsMm: SidesMm | null;
   /** Quanto o desenho passa de cada borda (a impressora corta); tudo 0 quando cabe. */
   overflowMm: SidesMm;
+  /**
+   * Códigos de barras conferidos com um leitor. No código, um por código enviado (read diz
+   * se foi lido com o mesmo conteúdo); em PDF e imagem, o que o leitor encontrou.
+   */
+  barcodes: BarcodeCheck[];
 }
 
 export interface RenderResult {
@@ -134,7 +141,9 @@ export async function renderJob(data: Buffer, settings: RenderSettings): Promise
   warnings.push(...result.warnings);
   if (result.labels.length === 0) warnings.push('Nenhuma etiqueta encontrada nos dados recebidos');
 
-  const pages = result.labels.map((label, index) => {
+  const fromFile = language === 'pdf' || language === 'imagem';
+  const pages: RenderedPage[] = [];
+  for (const [index, label] of result.labels.entries()) {
     const r = renderLabel(label);
     const mm = (dots: number) => Math.round(dotsToMm(dots, label.dpi) * 10) / 10;
     const toMm = (s: Sides): SidesMm => ({
@@ -145,11 +154,15 @@ export async function renderJob(data: Buffer, settings: RenderSettings): Promise
     });
     const overflowMm = toMm(r.overflow);
     const cut = overflowWarning(overflowMm);
+    const prefix = result.labels.length > 1 ? `Etiqueta ${index + 1}: ` : '';
     if (cut) {
-      const which = result.labels.length > 1 ? `Etiqueta ${index + 1}: o` : 'O';
-      warnings.push(`${which} desenho passa da borda (${cut}); essa parte seria cortada`);
+      warnings.push(
+        `${prefix}${prefix ? 'o' : 'O'} desenho passa da borda (${cut}); essa parte seria cortada`,
+      );
     }
-    return {
+    const verified = await verifyBarcodes(label, r.png, fromFile);
+    warnings.push(...verified.warnings.map((w) => prefix + w));
+    pages.push({
       png: r.png,
       widthDots: r.width,
       heightDots: r.height,
@@ -158,7 +171,8 @@ export async function renderJob(data: Buffer, settings: RenderSettings): Promise
       copies: label.copies,
       marginsMm: r.margins && toMm(r.margins),
       overflowMm,
-    };
-  });
+      barcodes: verified.checks,
+    });
+  }
   return { language, pages, warnings };
 }

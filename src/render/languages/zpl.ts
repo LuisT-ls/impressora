@@ -10,7 +10,7 @@ import {
   scaleWidths,
   type Code128Token,
 } from '../barcode/linear.js';
-import { GUARD_BARS, linearSymbol, matrixSymbol } from '../barcode/symbols.js';
+import { EAN_SCAN, GUARD_BARS, linearSymbol, matrixSymbol } from '../barcode/symbols.js';
 import { decodeLatin1String, type Encoding } from '../encoding.js';
 import type {
   Anchor,
@@ -20,6 +20,7 @@ import type {
   ParseOptions,
   ParseResult,
   Rotation,
+  ScanExpectation,
   TextBlock,
 } from '../model.js';
 
@@ -581,6 +582,7 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
       widths: number[],
       height: number,
       hri: { text: string; show: boolean; above: boolean } | null,
+      scan: ScanExpectation,
       guards?: number[],
     ) => {
       items.push({
@@ -596,6 +598,7 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
           : undefined,
         guardBars: guards ? { indices: guards, extra: Math.round(5 * module) } : undefined,
         reverse,
+        scan,
       });
     };
 
@@ -603,6 +606,7 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
       symbol: { modules: Uint8Array; columns: number; rows: number },
       mw: number,
       mh: number,
+      scan: ScanExpectation,
     ) => {
       items.push({
         kind: 'matrix',
@@ -616,6 +620,7 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
         moduleWidth: mw,
         moduleHeight: mh,
         reverse,
+        scan,
       });
     };
 
@@ -628,11 +633,13 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
           const mode = (p[5] ?? 'N').trim().toUpperCase();
           let tokens: Code128Token[];
           let hriText: string;
+          let scanText: string | null = null;
           if (mode === 'A') {
             tokens = autoCode128Tokens(raw);
             hriText = raw;
           } else if (mode === 'D') {
             const plain = raw.replace(/[()]/g, '');
+            scanText = plain;
             tokens = [
               { kind: 'start', subset: 'C' },
               { kind: 'fnc', n: 1 },
@@ -654,11 +661,12 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
             hriText = parsed.text;
           }
           const encoded = encodeCode128Tokens(tokens);
-          linear(scaleWidths(code128Widths(encoded.codewords), module), height, {
-            text: mode === 'N' ? encoded.text : hriText,
-            show,
-            above,
-          });
+          linear(
+            scaleWidths(code128Widths(encoded.codewords), module),
+            height,
+            { text: mode === 'N' ? encoded.text : hriText, show, above },
+            { format: 'Code128', text: scanText ?? hriText },
+          );
           break;
         }
         case 'B3': {
@@ -666,11 +674,12 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
           const height = num(p[2], by.height);
           const data = raw.toUpperCase();
           const full = check ? data + code39CheckDigit(data) : data;
-          linear(code39Widths(full, narrow, wide), height, {
-            text: `*${full}*`,
-            show: yes(p[3], true),
-            above: yes(p[4], false),
-          });
+          linear(
+            code39Widths(full, narrow, wide),
+            height,
+            { text: `*${full}*`, show: yes(p[3], true), above: yes(p[4], false) },
+            { format: 'Code39', text: data },
+          );
           break;
         }
         case 'B2': {
@@ -678,11 +687,13 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
           const check = yes(p[4], false);
           let digits = raw.replace(/\D/g, '');
           if (check) digits += mod10CheckDigit(digits);
-          linear(interleaved2of5Widths(digits, narrow, wide), height, {
-            text: digits.length % 2 ? `0${digits}` : digits,
-            show: yes(p[2], true),
-            above: yes(p[3], false),
-          });
+          const printed = digits.length % 2 ? `0${digits}` : digits;
+          linear(
+            interleaved2of5Widths(digits, narrow, wide),
+            height,
+            { text: printed, show: yes(p[2], true), above: yes(p[3], false) },
+            { format: 'ITF', text: check ? printed.slice(0, -1) : printed },
+          );
           break;
         }
         case 'BE':
@@ -700,17 +711,21 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
             widths,
             height,
             { text: bcid === 'upce' ? body : text, show: yes(p[2], true), above: yes(p[3], false) },
+            { format: EAN_SCAN[bcid]!, text: body },
             GUARD_BARS[bcid],
           );
           break;
         }
         case 'BA': {
           const height = num(p[1], by.height);
-          linear(scaleWidths(linearSymbol('code93', raw), module), height, {
-            text: raw,
-            show: yes(p[2], true),
-            above: yes(p[3], false),
-          });
+          // O Code 93 sempre leva os dois caracteres de verificação (C e K); sem eles o
+          // leitor não lê. O parâmetro do ^BA só decide se aparecem no texto legível.
+          linear(
+            scaleWidths(linearSymbol('code93', raw, { includecheck: true }), module),
+            height,
+            { text: raw, show: yes(p[2], true), above: yes(p[3], false) },
+            { format: 'Code93', text: raw },
+          );
           break;
         }
         case 'BK': {
@@ -720,7 +735,12 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
           const widths = linearSymbol('rationalizedCodabar', `${start}${raw}${stop}`, {
             includecheck: yes(p[1], false),
           }).map((w) => (w > 1 ? wide : narrow));
-          linear(widths, height, { text: raw, show: yes(p[3], true), above: yes(p[4], false) });
+          linear(
+            widths,
+            height,
+            { text: raw, show: yes(p[3], true), above: yes(p[4], false) },
+            { format: 'Codabar', text: raw },
+          );
           break;
         }
         case 'BQ': {
@@ -728,7 +748,10 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
           const m = /^([HQML])([AM]),?(.*)$/s.exec(raw);
           const eclevel = m ? m[1]! : 'Q';
           const data = m ? m[3]! : raw;
-          matrix(matrixSymbol('qrcode', data, { eclevel }), mag, mag);
+          matrix(matrixSymbol('qrcode', data, { eclevel }), mag, mag, {
+            format: 'QRCode',
+            text: data,
+          });
           break;
         }
         case 'BX': {
@@ -740,7 +763,10 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
             options.rows = rows;
             options.columns = cols;
           }
-          matrix(matrixSymbol('datamatrix', raw, options), size, size);
+          matrix(matrixSymbol('datamatrix', raw, options), size, size, {
+            format: 'DataMatrix',
+            text: raw,
+          });
           break;
         }
         case 'B7': {
@@ -752,13 +778,16 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
           const rows = num(p[4], 0);
           if (cols) options.columns = cols;
           if (rows) options.rows = rows;
-          matrix(matrixSymbol('pdf417', raw, options), module, rowHeight);
+          matrix(matrixSymbol('pdf417', raw, options), module, rowHeight, {
+            format: 'PDF417',
+            text: raw,
+          });
           break;
         }
         case 'BO':
         case 'B0': {
           const mag = Math.max(1, num(p[1], 3));
-          matrix(matrixSymbol('azteccode', raw), mag, mag);
+          matrix(matrixSymbol('azteccode', raw), mag, mag, { format: 'Aztec', text: raw });
           break;
         }
         default:

@@ -2,6 +2,7 @@ import { FileUp, Printer, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   api,
+  barcodeSummary,
   ENCODING_LABELS,
   formatSize,
   LANGUAGE_SHORT,
@@ -200,6 +201,19 @@ export function Editor({ settings, zoom, pxPerMm, onSaved }: Props) {
                 </span>
                 <span>{opts.dpi} dpi</span>
                 {page.copies > 1 && <span>{page.copies} cópias</span>}
+                {(() => {
+                  const b = barcodeSummary(
+                    page.barcodes,
+                    preview.language === 'pdf' || preview.language === 'imagem',
+                  );
+                  return (
+                    b && (
+                      <span className={b.ok ? 'barcode-ok' : 'barcode-fail'} title={b.title}>
+                        {b.text}
+                      </span>
+                    )
+                  );
+                })()}
               </>
             }
           />
