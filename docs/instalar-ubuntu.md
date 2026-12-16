@@ -92,6 +92,19 @@ O que a instalação faz por você:
 A pasta `impressora` fica dentro da sua pasta pessoal. Não apague nem mova essa pasta: a
 impressora virtual roda a partir dela.
 
+**Sem o Git:** dá para usar o pacote pronto, que já vem compilado e instala em menos de um
+minuto. Cole os dois comandos abaixo, um de cada vez:
+
+```bash
+cd ~ && wget -O impressora-virtual.zip https://github.com/LuisT-ls/impressora/releases/latest/download/impressora-virtual-ubuntu.zip && unzip -o impressora-virtual.zip && rm impressora-virtual.zip
+```
+
+```bash
+cd ~/impressora-virtual && ./scripts/instalar-ubuntu.sh
+```
+
+Nesse caso a pasta se chama `impressora-virtual`. Para atualizar, repita os dois comandos.
+
 ## Passo 3: abrir a tela da impressora
 
 Abra o navegador (Firefox, Chrome etc.) e entre neste endereço:

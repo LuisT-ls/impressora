@@ -119,14 +119,19 @@ Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
   Where-Object { $_.CommandLine -like "*$Dir*dist*server.js*" } |
   ForEach-Object { Invoke-CimMethod -InputObject $_ -MethodName Terminate | Out-Null }
 
-Passo 'Instalando dependências e compilando (leva alguns minutos)'
-Push-Location $Dir
-try {
-  & npm.cmd ci
-  if ($LASTEXITCODE -ne 0) { throw 'npm ci falhou' }
-  & npm.cmd run build
-  if ($LASTEXITCODE -ne 0) { throw 'npm run build falhou' }
-} finally { Pop-Location }
+if (Test-Path (Join-Path $Dir '.pacote-pronto')) {
+  # Veio do zip pronto (GitHub Releases): já está compilado.
+  Passo 'Pacote pronto: nada para compilar'
+} else {
+  Passo 'Instalando dependências e compilando (leva alguns minutos)'
+  Push-Location $Dir
+  try {
+    & npm.cmd ci
+    if ($LASTEXITCODE -ne 0) { throw 'npm ci falhou' }
+    & npm.cmd run build
+    if ($LASTEXITCODE -ne 0) { throw 'npm run build falhou' }
+  } finally { Pop-Location }
+}
 
 Passo "Preparando a pasta de dados ($Dados)"
 New-Item -ItemType Directory -Force -Path $Dados | Out-Null

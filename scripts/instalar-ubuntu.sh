@@ -25,10 +25,15 @@ if ! command -v node >/dev/null || [[ "$(node -p 'process.versions.node.split(".
 fi
 NODE="$(command -v node)"
 
-echo "==> Instalando dependências e compilando"
 cd "$DIR"
-npm ci
-npm run build
+if [[ -f .pacote-pronto ]]; then
+  # Veio do zip pronto (GitHub Releases): já está compilado.
+  echo "==> Pacote pronto: nada para compilar"
+else
+  echo "==> Instalando dependências e compilando"
+  npm ci
+  npm run build
+fi
 
 echo "==> Criando o serviço impressora-virtual (systemd do usuário)"
 mkdir -p "$HOME/.config/systemd/user" "$DADOS"

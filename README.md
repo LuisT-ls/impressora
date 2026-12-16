@@ -54,6 +54,7 @@ O que dá para fazer na tela:
 | [Onde testar a impressão](docs/onde-testar.md)                | Testar na tela pelo código, na tela pelo driver da Zebra/Argox ou no papel |
 | [Usar a API](docs/usar-a-api.md)                              | Mandar etiquetas de scripts e de outros sistemas, com exemplos             |
 | [Integração com outros projetos e IAs](docs/integracao-ia.md) | Usar com o Claude Code, o Codex ou a partir de outro projeto               |
+| [Publicar uma versão](docs/publicar-versao.md)                | Gerar os zips prontos para baixar (para quem cuida do projeto)             |
 
 ---
 
