@@ -30,26 +30,30 @@ sozinho (pelo winget, que vem no Windows 11). Se ele não conseguir, volte aqui.
 ## Passo 2: baixar a impressora virtual
 
 1. Baixe o arquivo:
-   **[impressora-main.zip](https://github.com/LuisT-ls/impressora/archive/refs/heads/main.zip)**.
-2. Abra a pasta **Downloads**, clique com o botão direito no arquivo **impressora-main.zip** e
-   escolha **Extrair tudo...**.
+   **[impressora-virtual-windows.zip](https://github.com/LuisT-ls/impressora/releases/latest/download/impressora-virtual-windows.zip)**. Ele já vem
+   pronto para instalar.
+2. Abra a pasta **Downloads**, clique com o botão direito no arquivo
+   **impressora-virtual-windows.zip** e escolha **Extrair tudo...**.
 3. Em "Os arquivos serão extraídos para esta pasta", troque o caminho por uma pasta fixa, por
    exemplo `C:\Users\SeuNome\Documents`, e clique em **Extrair**.
 
-Vai aparecer a pasta **impressora-main**. Não apague nem mova essa pasta depois de instalar: a
+Vai aparecer a pasta **impressora-virtual**. Não apague nem mova essa pasta depois de instalar: a
 impressora virtual roda a partir dela.
 
-> Quem usa o Git pode baixar com
-> `git clone https://github.com/LuisT-ls/impressora.git` no lugar do ZIP.
+> Se o link não funcionar, baixe o código
+> ([impressora-main.zip](https://github.com/LuisT-ls/impressora/archive/refs/heads/main.zip)),
+> que funciona igual, mas a instalação demora alguns minutos a mais porque precisa preparar
+> tudo. Nesse caso a pasta se chama **impressora-main**. Quem usa o Git pode baixar com
+> `git clone https://github.com/LuisT-ls/impressora.git`.
 
 ## Passo 3: instalar
 
-1. Abra a pasta **impressora-main** (a que você extraiu).
+1. Abra a pasta **impressora-virtual** (a que você extraiu).
 2. Dê **dois cliques** em **instalar-windows** (o arquivo `instalar-windows.cmd`).
 3. Se aparecer a tela azul **"O Windows protegeu o computador"**, clique em **Mais
    informações** e depois em **Executar assim mesmo**. O aviso aparece porque o arquivo veio da
    internet.
-4. Uma janela preta abre e a instalação começa. Ela leva alguns minutos.
+4. Uma janela preta abre e a instalação começa. Ela leva menos de um minuto.
 5. Quando o Windows perguntar **"Deseja permitir que este aplicativo faça alterações?"**,
    clique em **Sim**. Essa permissão é para criar a impressora no Windows.
 6. Se você já tem o driver de uma impressora de etiquetas instalado (Zebra, Argox...), a
@@ -130,7 +134,7 @@ e depois dois cliques em **instalar-windows**.
 1. Dê dois cliques em **desinstalar-windows** (na pasta da impressora virtual).
 2. Clique em **Sim** quando o Windows pedir permissão.
 3. Responda se quer apagar também o histórico de impressões.
-4. Depois, apague a pasta **impressora-main**.
+4. Depois, apague a pasta **impressora-virtual**.
 
 ## Problemas comuns
 

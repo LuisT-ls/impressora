@@ -54,6 +54,7 @@ O que dá para fazer na tela:
 | [Onde testar a impressão](docs/onde-testar.md)                | Testar na tela pelo código, na tela pelo driver da Zebra/Argox ou no papel |
 | [Usar a API](docs/usar-a-api.md)                              | Mandar etiquetas de scripts e de outros sistemas, com exemplos             |
 | [Integração com outros projetos e IAs](docs/integracao-ia.md) | Usar com o Claude Code, o Codex ou a partir de outro projeto               |
+| [Publicar uma versão](docs/publicar-versao.md)                | Gerar os zips prontos para baixar (para quem cuida do projeto)             |
 
 ---
 
@@ -207,6 +208,20 @@ conteúdo de cada um.
 A imagem da prévia é perfeita; no papel, a cabeça de impressão e a fita podem engrossar ou
 falhar as barras. Um código que a prévia lê ainda pode falhar no papel, mas um que a prévia não lê
 quase certamente falha.
+
+### Perguntas de status
+
+Alguns programas perguntam à impressora se ela está pronta antes de mandar a etiqueta. Pela porta
+9100, a impressora virtual responde na hora, sempre dizendo que está tudo em ordem (com papel, sem
+pausa, cabeça fechada):
+
+- **ZPL `~HS`:** as três linhas de status da Zebra; o comprimento da etiqueta vem da configuração.
+- **ZPL `~HI`:** identificação, com o modelo `IMPRESSORA-VIRTUAL` e os pontos por mm da resolução.
+- **PPLA `<SOH>A`:** as 8 letras de status, todas `N` (nenhum erro).
+
+Uma conexão que só traz perguntas de status não vira impressão no histórico. A resposta vale para
+programas que se conectam direto à porta 9100; quem imprime por uma fila do Windows ou do CUPS
+normalmente não faz essa pergunta, porque a fila não devolve a resposta ao programa.
 
 ### Limitações conhecidas
 

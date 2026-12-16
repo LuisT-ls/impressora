@@ -29,26 +29,30 @@ Quem usa o Homebrew pode instalar com `brew install node`.
 ## Passo 2: baixar a impressora virtual
 
 1. Baixe o arquivo:
-   **[impressora-main.zip](https://github.com/LuisT-ls/impressora/archive/refs/heads/main.zip)**.
-2. Na pasta **Transferências** (Downloads), dê dois cliques no **impressora-main.zip**. O Mac
-   cria a pasta **impressora-main**.
-3. Arraste a pasta **impressora-main** para a sua pasta pessoal (a da casinha, no Finder) ou
+   **[impressora-virtual-mac.zip](https://github.com/LuisT-ls/impressora/releases/latest/download/impressora-virtual-mac.zip)**. Ele já vem pronto
+   para instalar e serve para Macs com chip Apple (M1, M2...) e com processador Intel.
+2. Na pasta **Transferências** (Downloads), dê dois cliques no **impressora-virtual-mac.zip**.
+   O Mac cria a pasta **impressora-virtual**.
+3. Arraste a pasta **impressora-virtual** para a sua pasta pessoal (a da casinha, no Finder) ou
    para **Documentos**.
 
 Não apague nem mova essa pasta depois de instalar: a impressora virtual roda a partir dela.
 
-> Quem usa o Git pode baixar com
-> `git clone https://github.com/LuisT-ls/impressora.git` no lugar do ZIP.
+> Se o link não funcionar, baixe o código
+> ([impressora-main.zip](https://github.com/LuisT-ls/impressora/archive/refs/heads/main.zip)),
+> que funciona igual, mas a instalação demora alguns minutos a mais porque precisa preparar
+> tudo. Nesse caso a pasta se chama **impressora-main**. Quem usa o Git pode baixar com
+> `git clone https://github.com/LuisT-ls/impressora.git`.
 
 ## Passo 3: instalar
 
-1. Abra a pasta **impressora-main**.
+1. Abra a pasta **impressora-virtual**.
 2. Clique com o **botão direito** (ou Control + clique) em **instalar-mac.command** e escolha
    **Abrir**. Na pergunta que aparece, clique em **Abrir** de novo.
    - Se o Mac disser que não pode abrir porque o desenvolvedor não foi verificado, abra
      **Ajustes do Sistema > Privacidade e Segurança**, role até o fim e clique em **Abrir
      Mesmo Assim** ao lado do nome do arquivo.
-3. Uma janela do **Terminal** abre e a instalação começa. Ela leva alguns minutos.
+3. Uma janela do **Terminal** abre e a instalação começa. Ela leva menos de um minuto.
 4. Quando pedir **Password**, digite a senha do Mac e aperte Enter. Enquanto você digita, nada
    aparece na tela (nem bolinhas). Isso é normal.
 5. Se você já tem o driver de uma impressora de etiquetas instalado (Zebra, Argox...), a
@@ -127,7 +131,7 @@ e depois abra **instalar-mac.command** de novo.
 1. Abra **desinstalar-mac.command** (botão direito > Abrir), na pasta da impressora virtual.
 2. Digite a senha do Mac quando pedir.
 3. Responda se quer apagar também o histórico de impressões.
-4. Depois, apague a pasta **impressora-main**.
+4. Depois, apague a pasta **impressora-virtual**.
 
 ## Problemas comuns
 

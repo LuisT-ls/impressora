@@ -36,10 +36,17 @@ NODE="$(command -v node)"
 echo "==> Desligando a impressora virtual, se já estiver ligada"
 launchctl bootout "gui/$(id -u)/$ROTULO" 2>/dev/null || true
 
-echo "==> Instalando dependências e compilando (leva alguns minutos)"
 cd "$DIR"
-npm ci
-npm run build
+if [[ -f .pacote-pronto ]]; then
+  # Veio do zip pronto (GitHub Releases): já está compilado. Tira a marca de "baixado da
+  # internet", que faria o Mac bloquear a biblioteca de desenho.
+  echo "==> Pacote pronto: nada para compilar"
+  xattr -dr com.apple.quarantine "$DIR" 2>/dev/null || true
+else
+  echo "==> Instalando dependências e compilando (leva alguns minutos)"
+  npm ci
+  npm run build
+fi
 
 echo "==> Criando o LaunchAgent (liga sozinha ao entrar no Mac)"
 mkdir -p "$HOME/Library/LaunchAgents" "$DADOS" "$(dirname "$LOG")"

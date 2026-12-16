@@ -1,0 +1,114 @@
+# Publica uma versão: gera um zip pronto (já compilado) para Windows, Mac e Ubuntu e cria a
+# versão em GitHub Releases. Como usar: docs/publicar-versao.md.
+name: Publicar versão
+
+on:
+  workflow_dispatch:
+  # Num PR que mexe no empacotamento, gera os zips (sem publicar) para conferir.
+  pull_request:
+    paths:
+      - scripts/empacotar.sh
+      - scripts/instalar-*
+      - .github/workflows/publicar.yml
+      - package.json
+      - package-lock.json
+
+permissions:
+  contents: read
+
+jobs:
+  versao:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Versão do package.json
+        id: v
+        run: |
+          versao="$(gh api "repos/$GH_REPO/contents/package.json?ref=$GITHUB_SHA" --jq .content | base64 -d | jq -r .version)"
+          echo "Versão: $versao"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] && gh release view "v$versao" >/dev/null 2>&1; then
+            echo "::error::A versão v$versao já foi publicada. Aumente \"version\" no package.json e rode de novo."
+            exit 1
+          fi
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+
+  empacotar:
+    needs: versao
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-latest
+            sistema: windows
+          - os: macos-latest
+            sistema: mac
+          - os: ubuntu-latest
+            sistema: ubuntu
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # O repositório usa hashes SHA-256 e o actions/checkout só sabe criar
+      # repositórios SHA-1, por isso o checkout é feito à mão (igual ao CI).
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git config core.autocrlf false
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="$auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --oneline
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: bash scripts/empacotar.sh ${{ matrix.sistema }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: impressora-virtual-${{ matrix.sistema }}
+          path: pacote/impressora-virtual-${{ matrix.sistema }}.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publicar:
+    needs: [versao, empacotar]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSAO: ${{ needs.versao.outputs.versao }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: zips
+          merge-multiple: true
+      - name: Criar a versão
+        run: |
+          cat > notas.md <<NOTAS
+          Pacotes prontos para instalar, sem Git e sem compilar. Ainda é preciso o Node.js 22 ou mais recente.
+
+          | Sistema | Arquivo | Como instalar |
+          | --- | --- | --- |
+          | Windows | impressora-virtual-windows.zip | [docs/instalar-windows.md](https://github.com/$GH_REPO/blob/v$VERSAO/docs/instalar-windows.md) |
+          | Mac | impressora-virtual-mac.zip | [docs/instalar-mac.md](https://github.com/$GH_REPO/blob/v$VERSAO/docs/instalar-mac.md) |
+          | Ubuntu | impressora-virtual-ubuntu.zip | [docs/instalar-ubuntu.md](https://github.com/$GH_REPO/blob/v$VERSAO/docs/instalar-ubuntu.md) |
+          NOTAS
+          gh release create "v$VERSAO" zips/*.zip \
+            --target "$GITHUB_SHA" \
+            --title "Impressora virtual $VERSAO" \
+            --notes-file notas.md \
+            --generate-notes

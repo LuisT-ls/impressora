@@ -5,7 +5,9 @@ import { loadConfig } from './config.js';
 import { createDriver } from './drivers/index.js';
 import { SettingsStore } from './jobs/settings.js';
 import { JobStore } from './jobs/store.js';
+import { mmToDots } from './render/model.js';
 import { createRawServer } from './raw-server.js';
+import { createStatusResponder, onlyStatusQueries } from './status.js';
 import { currentVersion, githubLatest, UpdateChecker } from './version.js';
 
 const config = loadConfig();
@@ -34,7 +36,17 @@ const raw =
         host: config.RAW_HOST,
         port: config.RAW_PORT,
         maxBytes: config.MAX_JOB_MB * 1024 * 1024,
+        responder: () =>
+          createStatusResponder(() => {
+            const s = settings.get();
+            return { dpi: s.dpi, heightDots: mmToDots(s.heightMm, s.dpi) };
+          }),
         onJob: async (data, client) => {
+          // Só perguntou o status: já respondeu, não há etiqueta para guardar.
+          if (onlyStatusQueries(data)) {
+            app.log.debug({ client }, 'Pergunta de status respondida');
+            return;
+          }
           const job = await store.add(data, { source: 'porta-raw', client }, settings.get());
           app.log.info(
             { id: job.id, client, bytes: data.length, language: job.language },
