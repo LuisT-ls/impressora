@@ -298,3 +298,61 @@ describe('conferência dos códigos de barras com um leitor', () => {
     expect(upceToUpca('0123450')).toBe('01200000345');
   });
 });
+
+describe('posição dos itens no código (para mover pela prévia)', () => {
+  const at = (code: string, c: { start: number; end: number }) => code.slice(c.start, c.end);
+
+  it('ZPL: aponta o ^FO de cada campo, mesmo sem y', () => {
+    const code = '^XA\n^FO40,95\n^A0N,20,20^FDA^FS\n^FO7^GB10,10,1^FS^XZ';
+    const [text, box] = parseZpl(code, opts).labels[0]!.items;
+    expect(at(code, text!.source!)).toBe('^FO40,95\n^A0N,20,20^FDA^FS');
+    expect(text!.source!.coords.map((c) => [c.axis, at(code, c), c.value])).toEqual([
+      ['x', '40', 40],
+      ['y', '95', 95],
+    ]);
+    const y = box!.source!.coords[1]!;
+    expect([y.start, y.end, y.prefix]).toEqual([
+      code.indexOf('7^GB') + 1,
+      code.indexOf('7^GB') + 1,
+      ',',
+    ]);
+  });
+
+  it('PPLB: x e y do A e as duas pontas do X', () => {
+    const code = 'N\n  A30,60,0,2,1,1,N,"x"\nX20,10,3,792,390\nP1';
+    const [text, box] = parsePplb(code, opts).labels[0]!.items;
+    expect(text!.source!.coords.map((c) => at(code, c))).toEqual(['30', '60']);
+    expect(box!.source!.coords.map((c) => `${c.axis}${at(code, c)}`)).toEqual([
+      'x20',
+      'y10',
+      'x792',
+      'y390',
+    ]);
+  });
+
+  it('PPLA: linha e coluna de 4 dígitos, com a linha crescendo para cima', () => {
+    const code = '\u0002L\r\nD11\r\n121100000110020Lote\r\nE';
+    const item = parsePpla(code, opts).labels[0]!.items[0]!;
+    const [row, col] = item.source!.coords;
+    expect([at(code, row!), row!.axis, row!.digits]).toEqual(['0011', 'y', 4]);
+    expect(row!.dotsPerUnit).toBeLessThan(0);
+    expect([at(code, col!), col!.axis]).toEqual(['0020', 'x']);
+  });
+
+  it('devolve o retângulo de cada item na imagem, invertido com ^POI', async () => {
+    const code = '^XA^PW400^LL200^FO10,20^GB100,50,2^FS^XZ';
+    const page = async (c: string) =>
+      (
+        await renderJob(Buffer.from(c, 'latin1'), {
+          language: 'zpl',
+          dpi: 203,
+          widthMm: 50,
+          heightMm: 25,
+        })
+      ).pages[0]!.items[0]!;
+    expect(await page(code)).toMatchObject({ x: 10, y: 20, width: 100, height: 50 });
+    const flipped = await page(code.replace('^XA', '^XA^POI'));
+    expect(flipped).toMatchObject({ x: 290, y: 130, width: 100, height: 50 });
+    expect(flipped.source.coords[0]!.dotsPerUnit).toBe(-1);
+  });
+});

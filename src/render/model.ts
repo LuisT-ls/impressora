@@ -6,6 +6,31 @@
 
 export type Rotation = 0 | 90 | 180 | 270;
 
+/**
+ * Um número de posição escrito no código, para a prévia poder mover o item e reescrever o
+ * código. start/end são posições no texto recebido (1 caractere = 1 byte).
+ */
+export interface CoordRef {
+  axis: 'x' | 'y';
+  start: number;
+  end: number;
+  /** Valor escrito hoje (0 se o parâmetro estava vazio). */
+  value: number;
+  /** Pontos que cada unidade escrita anda; negativo quando o número cresce para cima. */
+  dotsPerUnit: number;
+  /** Quantidade fixa de dígitos (o PPLA usa campos de 4 dígitos). */
+  digits?: number;
+  /** Texto a pôr antes do número quando o parâmetro não existia (ex.: ","). */
+  prefix?: string;
+}
+
+/** De onde o item veio no código: o trecho dos comandos e os números de posição. */
+export interface ItemSource {
+  start: number;
+  end: number;
+  coords: CoordRef[];
+}
+
 /** Como (x, y) se relaciona com o objeto: canto superior esquerdo da área ocupada, ou um ponto âncora. */
 export type Anchor =
   | { kind: 'topLeft' }
@@ -33,6 +58,7 @@ export interface TextBlock {
 }
 
 export interface TextItem {
+  source?: ItemSource;
   kind: 'text';
   x: number;
   y: number;
@@ -49,6 +75,7 @@ export interface TextItem {
 export type LineColor = 'B' | 'W';
 
 export interface BoxItem {
+  source?: ItemSource;
   kind: 'box';
   x: number;
   y: number;
@@ -62,6 +89,7 @@ export interface BoxItem {
 }
 
 export interface EllipseItem {
+  source?: ItemSource;
   kind: 'ellipse';
   x: number;
   y: number;
@@ -73,6 +101,7 @@ export interface EllipseItem {
 }
 
 export interface DiagonalItem {
+  source?: ItemSource;
   kind: 'diagonal';
   x: number;
   y: number;
@@ -87,6 +116,7 @@ export interface DiagonalItem {
 
 /** Linha arbitrária entre dois pontos (EPL LS). */
 export interface LineItem {
+  source?: ItemSource;
   kind: 'line';
   x1: number;
   y1: number;
@@ -98,6 +128,7 @@ export interface LineItem {
 }
 
 export interface BitmapItem {
+  source?: ItemSource;
   kind: 'bitmap';
   x: number;
   y: number;
@@ -136,6 +167,7 @@ export interface ScanExpectation {
 
 /** Código de barras 1D já codificado em módulos: lista de larguras alternando barra/espaço. */
 export interface LinearBarcodeItem {
+  source?: ItemSource;
   kind: 'linear';
   x: number;
   y: number;
@@ -155,6 +187,7 @@ export interface LinearBarcodeItem {
 
 /** Código 2D (ou qualquer símbolo) gerado como matriz de módulos. */
 export interface MatrixBarcodeItem {
+  source?: ItemSource;
   kind: 'matrix';
   x: number;
   y: number;

@@ -33,6 +33,15 @@ export interface RenderedLabel {
   margins: Sides | null;
   /** Quanto o desenho passa de cada borda e seria cortado pela impressora, em pontos. */
   overflow: Sides;
+  /** Retângulo que cada item ocupa na imagem (na ordem de doc.items), em pontos. */
+  boxes: (Rect | null)[];
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 type Ctx = SKRSContext2D;
@@ -43,6 +52,9 @@ type Ctx = SKRSContext2D;
  * então todas elas somam esse deslocamento.
  */
 let origin = 0;
+
+/** Retângulo ocupado pelo último item desenhado, no sistema da etiqueta. */
+let bounds: Rect | null = null;
 
 function setPaint(ctx: Ctx, color: 'B' | 'W', reverse: boolean) {
   if (reverse) {
@@ -85,7 +97,18 @@ function place(
     ty = y - ay;
   }
   ctx.setTransform(cos, sin, -sin, cos, tx + origin, ty + origin);
+  const corners = [map(0, 0), map(w, 0), map(0, h), map(w, h)];
+  const xs = corners.map((c) => c[0] + tx);
+  const ys = corners.map((c) => c[1] + ty);
+  bounds = rect(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
 }
+
+const rect = (x1: number, y1: number, x2: number, y2: number): Rect => ({
+  x: x1,
+  y: y1,
+  width: x2 - x1,
+  height: y2 - y1,
+});
 
 // ---------- Texto ----------
 
@@ -255,7 +278,8 @@ function drawMatrix(ctx: Ctx, item: MatrixBarcodeItem) {
   }
 }
 
-function drawItem(ctx: Ctx, item: LabelItem) {
+function drawItem(ctx: Ctx, item: LabelItem): Rect | null {
+  bounds = null;
   ctx.setTransform(1, 0, 0, 1, origin, origin);
   ctx.beginPath();
   switch (item.kind) {
@@ -267,6 +291,7 @@ function drawItem(ctx: Ctx, item: LabelItem) {
       setPaint(ctx, item.color, item.reverse);
       const w = Math.max(item.width, item.thickness);
       const h = Math.max(item.height, item.thickness);
+      bounds = { x: item.x, y: item.y, width: w, height: h };
       const r = (item.rounding / 8) * (Math.min(w, h) / 2);
       roundedRectPath(ctx, item.x, item.y, w, h, r);
       const t = item.thickness;
@@ -282,6 +307,7 @@ function drawItem(ctx: Ctx, item: LabelItem) {
       const ry = item.height / 2;
       const cx = item.x + rx;
       const cy = item.y + ry;
+      bounds = { x: item.x, y: item.y, width: item.width, height: item.height };
       ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
       const t = item.thickness;
       if (t < rx && t < ry) {
@@ -294,6 +320,7 @@ function drawItem(ctx: Ctx, item: LabelItem) {
     case 'diagonal': {
       setPaint(ctx, item.color, item.reverse);
       const { x, y, width: w, height: h, thickness: t } = item;
+      bounds = { x, y, width: w, height: h };
       if (item.direction === 'R') {
         ctx.moveTo(x, y + h);
         ctx.lineTo(x + t, y + h);
@@ -312,6 +339,12 @@ function drawItem(ctx: Ctx, item: LabelItem) {
     case 'line': {
       setPaint(ctx, item.color, item.reverse);
       const t = item.thickness;
+      bounds = rect(
+        Math.min(item.x1, item.x2),
+        Math.min(item.y1, item.y2),
+        Math.max(item.x1, item.x2) + t,
+        Math.max(item.y1, item.y2) + t,
+      );
       ctx.moveTo(item.x1, item.y1);
       ctx.lineTo(item.x1 + t, item.y1);
       ctx.lineTo(item.x2 + t, item.y2);
@@ -321,6 +354,12 @@ function drawItem(ctx: Ctx, item: LabelItem) {
       break;
     }
     case 'bitmap':
+      bounds = {
+        x: item.x,
+        y: item.y,
+        width: item.width * item.scaleX,
+        height: item.height * item.scaleY,
+      };
       drawBitmap(ctx, item);
       break;
     case 'linear':
@@ -334,6 +373,7 @@ function drawItem(ctx: Ctx, item: LabelItem) {
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'source-over';
+  return bounds;
 }
 
 /** Converte para preto e branco puro, como a cabeça térmica imprime. */
@@ -425,8 +465,9 @@ export function renderLabel(doc: LabelDoc): RenderedLabel {
   fctx.fillStyle = '#fff';
   fctx.fillRect(0, 0, full.width, full.height);
   origin = pad;
+  let boxes: (Rect | null)[];
   try {
-    for (const item of doc.items) drawItem(fctx, item);
+    boxes = doc.items.map((item) => drawItem(fctx, item));
   } finally {
     origin = 0;
   }
@@ -446,5 +487,8 @@ export function renderLabel(doc: LabelDoc): RenderedLabel {
     height,
     margins: ink.margins && doc.rotate180 ? flip(ink.margins) : ink.margins,
     overflow: doc.rotate180 ? flip(ink.overflow) : ink.overflow,
+    boxes: doc.rotate180
+      ? boxes.map((b) => b && { ...b, x: width - b.x - b.width, y: height - b.y - b.height })
+      : boxes,
   };
 }

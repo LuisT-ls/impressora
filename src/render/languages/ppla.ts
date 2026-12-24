@@ -25,6 +25,7 @@ import { EAN_SCAN, GUARD_BARS, linearSymbol, matrixSymbol } from '../barcode/sym
 import { decodeLatin1String } from '../encoding.js';
 import type {
   Anchor,
+  CoordRef,
   FontSpec,
   LabelDoc,
   LabelItem,
@@ -98,8 +99,14 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
   const toDots = (v: number) => (metric ? (v / 10 / 25.4) * opts.dpi : (v / 100) * opts.dpi);
 
   // Separa por linhas (CR, LF ou CRLF), mantendo comandos <STX> que podem vir colados.
-  const lines = input.split(/\r\n|\r|\n/);
-  for (const rawLine of lines) {
+  // Guarda onde cada linha começa no texto, para a prévia achar os números de posição.
+  const lineBreak = /\r\n|\r|\n/g;
+  let lineStart = 0;
+  while (lineStart <= input.length) {
+    const brk = lineBreak.exec(input);
+    const rawLine = input.slice(lineStart, brk ? brk.index : input.length);
+    let at = lineStart;
+    lineStart = brk ? brk.index + brk[0].length : input.length + 1;
     let line = rawLine;
     // Comandos de sistema <STX>x podem aparecer vários na mesma linha.
     while (line.startsWith(STX) || line.startsWith(SOH)) {
@@ -107,7 +114,9 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
       const c = line[1] ?? '';
       const nextCtl = line.slice(2).search(/[\u0001\u0002]/);
       const rest = nextCtl >= 0 ? line.slice(2, 2 + nextCtl) : line.slice(2);
+      const restAt = at + 2;
       line = nextCtl >= 0 ? line.slice(2 + nextCtl) : '';
+      at = nextCtl >= 0 ? at + 2 + nextCtl : at;
       if (isSoh) continue;
       switch (c) {
         case 'L':
@@ -117,6 +126,7 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
           copies = 1;
           offset = { row: 0, col: 0 };
           line = rest; // o resto da linha pode já ser um comando de formatação
+          at = restAt;
           break;
         case 'm':
           metric = true;
@@ -143,7 +153,8 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
       }
     }
     if (!inFormat) continue;
-    line = line.replace(/^\s+/, '');
+    at += line.length - line.trimStart().length;
+    line = line.trimStart();
     if (!line) continue;
 
     // Registro de campo: começa com dígito de rotação 1-4 seguido do tipo.
@@ -152,6 +163,7 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
     );
     if (rec) {
       const [, rot, id, c, d, eee, rowS, colS, data] = rec as unknown as string[];
+      const first = items.length;
       addField(
         rot!,
         id!,
@@ -162,6 +174,31 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
         Number(colS) + offset.col,
         data ?? '',
       );
+      // Linha (4 dígitos, cresce para cima) na posição 7 e coluna na 11.
+      const perUnit = toDots(1);
+      const source = {
+        start: at,
+        end: at + line.trimEnd().length,
+        coords: [
+          {
+            axis: 'y',
+            start: at + 7,
+            end: at + 11,
+            value: Number(rowS),
+            dotsPerUnit: -perUnit,
+            digits: 4,
+          },
+          {
+            axis: 'x',
+            start: at + 11,
+            end: at + 15,
+            value: Number(colS),
+            dotsPerUnit: perUnit,
+            digits: 4,
+          },
+        ] satisfies CoordRef[],
+      };
+      for (const item of items.slice(first)) item.source = source;
       continue;
     }
 

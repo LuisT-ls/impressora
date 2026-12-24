@@ -165,7 +165,7 @@ export class JobStore extends EventEmitter<JobStoreEvents> {
     const rendered: Job = {
       ...job,
       language: result.language,
-      pages: result.pages.map(({ png: _png, ...page }) => page),
+      pages: result.pages.map(({ png: _png, items: _items, ...page }) => page),
       warnings: result.warnings,
     };
     await writeFile(join(jobDir, 'job.json'), JSON.stringify(rendered, null, 2));

@@ -1,5 +1,5 @@
 import { detectLanguage } from './detect.js';
-import { renderLabel, type Sides } from './draw.js';
+import { renderLabel, type Rect, type Sides } from './draw.js';
 import { DEFAULT_IMAGE_DPI, detectFile, renderFile } from './files.js';
 import { parsePpla } from './languages/ppla.js';
 import { parsePplb } from './languages/pplb.js';
@@ -9,6 +9,9 @@ import {
   dotsToMm,
   mmToDots,
   type CommandLanguage,
+  type ItemSource,
+  type LabelDoc,
+  type LabelItem,
   type Language,
   type ParseOptions,
   type ParseResult,
@@ -62,6 +65,48 @@ export interface RenderedPage {
    * se foi lido com o mesmo conteúdo); em PDF e imagem, o que o leitor encontrou.
    */
   barcodes: BarcodeCheck[];
+  /** Itens que vieram de um comando no código, para a prévia mover e reescrever o código. */
+  items: PreviewItem[];
+}
+
+/** Um item na prévia: onde aparece na imagem (em pontos) e de onde veio no código. */
+export interface PreviewItem extends Rect {
+  kind: LabelItem['kind'];
+  /** Posições no texto recebido (1 caractere = 1 byte). */
+  source: ItemSource;
+}
+
+/**
+ * Junta o retângulo de cada item com o trecho do código de onde ele veio. Itens do mesmo
+ * comando (a caixa do PPLA vira 4 retângulos) viram um só. Com a etiqueta girada (^POI),
+ * mover para a direita na imagem é diminuir o número escrito.
+ */
+function previewItems(doc: LabelDoc, boxes: (Rect | null)[]): PreviewItem[] {
+  const byStart = new Map<number, PreviewItem>();
+  doc.items.forEach((item, i) => {
+    const box = boxes[i];
+    if (!item.source || !box) return;
+    const found = byStart.get(item.source.start);
+    if (found) {
+      const x2 = Math.max(found.x + found.width, box.x + box.width);
+      const y2 = Math.max(found.y + found.height, box.y + box.height);
+      found.x = Math.min(found.x, box.x);
+      found.y = Math.min(found.y, box.y);
+      found.width = x2 - found.x;
+      found.height = y2 - found.y;
+      return;
+    }
+    const sign = doc.rotate180 ? -1 : 1;
+    byStart.set(item.source.start, {
+      ...box,
+      kind: item.kind,
+      source: {
+        ...item.source,
+        coords: item.source.coords.map((c) => ({ ...c, dotsPerUnit: c.dotsPerUnit * sign })),
+      },
+    });
+  });
+  return [...byStart.values()];
 }
 
 export interface RenderResult {
@@ -172,6 +217,7 @@ export async function renderJob(data: Buffer, settings: RenderSettings): Promise
       marginsMm: r.margins && toMm(r.margins),
       overflowMm,
       barcodes: verified.checks,
+      items: previewItems(label, r.boxes),
     });
   }
   return { language, pages, warnings };
