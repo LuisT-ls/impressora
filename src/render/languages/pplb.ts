@@ -24,7 +24,7 @@ import type {
   Rotation,
   ScanExpectation,
 } from '../model.js';
-import { paramCoords } from '../source.js';
+import { paramCoords, paramField, paramSpans } from '../source.js';
 
 /** Fontes residentes: largura e altura da célula em dots (com espaçamento). */
 const FONTS_203: Record<string, { w: number; h: number }> = {
@@ -99,6 +99,33 @@ const POSITION_PARAMS: Record<string, ('x' | 'y' | null)[]> = {
   LW: ['x', 'y'],
   LS: ['x', 'y', null, 'x', 'y'],
   X: ['x', 'y', null, 'x', 'y'],
+};
+
+/** Parâmetros de tamanho que a prévia deixa trocar: índice, chave, nome, máximo. */
+const SIZE_PARAMS: Record<string, [number, string, string, number][]> = {
+  A: [
+    [3, 'font', 'Fonte (1 a 5)', 5],
+    [4, 'width', 'Largura (vezes)', 6],
+    [5, 'height', 'Altura (vezes)', 9],
+  ],
+  B: [
+    [6, 'height', 'Altura das barras', 9999],
+    [4, 'narrow', 'Barra estreita', 10],
+  ],
+  LO: [
+    [2, 'width', 'Largura', 9999],
+    [3, 'height', 'Altura', 9999],
+  ],
+  LE: [
+    [2, 'width', 'Largura', 9999],
+    [3, 'height', 'Altura', 9999],
+  ],
+  LW: [
+    [2, 'width', 'Largura', 9999],
+    [3, 'height', 'Altura', 9999],
+  ],
+  X: [[2, 'thickness', 'Espessura', 9999]],
+  LS: [[2, 'thickness', 'Espessura', 9999]],
 };
 
 /** Separa parâmetros por vírgula, respeitando aspas e escapes \" e \\. */
@@ -362,10 +389,35 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
     // Guarda onde estão os números de posição, para a prévia poder mover o item.
     const axes = POSITION_PARAMS[cmd];
     if (axes && items.length > first) {
+      const spans = paramSpans(line.slice(cmd.length), at + cmd.length, true);
+      const fields = (SIZE_PARAMS[cmd] ?? [])
+        .map(([index, key, label, max]) =>
+          paramField(spans, index, { key, label, type: 'number', min: 1, max }),
+        )
+        .filter((f) => f !== null);
+      const data =
+        cmd === 'A'
+          ? spans[7]
+          : cmd === 'B'
+            ? spans[8]
+            : cmd === 'b'
+              ? spans.find((sp, k) => k > 2 && sp.quoted)
+              : undefined;
+      if (data?.quoted) {
+        fields.unshift({
+          key: 'text',
+          label: cmd === 'A' ? 'Texto' : 'Conteúdo',
+          start: data.start,
+          end: data.end,
+          type: 'text',
+          escape: 'epl',
+        });
+      }
       const source = {
         start: at,
         end: at + line.trimEnd().length,
         coords: paramCoords(line.slice(cmd.length), at + cmd.length, axes),
+        fields,
       };
       for (const item of items.slice(first)) item.source = source;
     }

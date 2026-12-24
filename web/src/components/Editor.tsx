@@ -11,10 +11,18 @@ import {
   type RenderPreview,
   type Settings,
 } from '../api';
-import { byteOffsets, moveItem, toEditorItems, type EditorItem } from '../move';
+import {
+  byteOffsets,
+  moveItem,
+  placeItem,
+  setField,
+  toEditorItems,
+  type EditorItem,
+} from '../move';
 import { SAMPLES } from '../samples';
 import { ICON } from './icons';
 import { ItemLayer } from './ItemLayer';
+import { ItemPanel } from './ItemPanel';
 import { LabelView, type ZoomMode } from './LabelView';
 import { SettingsForm } from './SettingsForm';
 
@@ -146,15 +154,23 @@ export function Editor({ settings, zoom, pxPerMm, onSaved }: Props) {
     }
   };
 
-  const move = (page: number, item: EditorItem, dx: number, dy: number): boolean => {
-    if (!pages) return false;
-    const moved = moveItem(code, pages[page] ?? [], item, dx, dy);
-    if (!moved) return false;
+  /** Aplica uma troca feita pela prévia: código e posições dos itens mudam juntos. */
+  const change = (
+    item: EditorItem,
+    edit: (items: EditorItem[]) => { code: string; items: EditorItem[] } | null,
+  ): boolean => {
+    const page = pages?.findIndex((p) => p.includes(item)) ?? -1;
+    if (!pages || page < 0) return false;
+    const changed = edit(pages[page]!);
+    if (!changed) return false;
     undo.current = [...undo.current.slice(-UNDO_LIMIT + 1), { code, pages }];
-    setLayout({ code: moved.code, pages: pages.map((p, i) => (i === page ? moved.items : p)) });
-    setCode(moved.code);
+    setLayout({ code: changed.code, pages: pages.map((p, i) => (i === page ? changed.items : p)) });
+    setCode(changed.code);
     return true;
   };
+
+  const move = (item: EditorItem, dx: number, dy: number) =>
+    change(item, (items) => moveItem(code, items, item, dx, dy));
 
   /** Abre o comando no código, selecionado, para editar o texto, o tamanho etc. */
   const open = (item: EditorItem) => {
@@ -280,7 +296,10 @@ export function Editor({ settings, zoom, pxPerMm, onSaved }: Props) {
         </div>
       </section>
 
-      <section className="editor-preview" aria-live="polite">
+      <section
+        className={selectedItem ? 'editor-preview with-item-panel' : 'editor-preview'}
+        aria-live="polite"
+      >
         {error && <p className="message error">{error}</p>}
         {preview && preview.warnings.length > 0 && (
           <div className="warnings">
@@ -312,7 +331,7 @@ export function Editor({ settings, zoom, pxPerMm, onSaved }: Props) {
                       heightDots={page.heightDots}
                       selected={selected}
                       onSelect={select}
-                      onMove={(item, dx, dy) => move(i, item, dx, dy)}
+                      onMove={move}
                       onOpen={open}
                       onUndo={undoMove}
                     />
@@ -345,11 +364,25 @@ export function Editor({ settings, zoom, pxPerMm, onSaved }: Props) {
             }
           />
         ))}
+        {selectedItem && (
+          <ItemPanel
+            key={selectedItem.source.start}
+            item={selectedItem}
+            code={code}
+            onField={(index, value) =>
+              change(selectedItem, (items) => setField(code, items, selectedItem, index, value))
+            }
+            onPlace={(axis, value) =>
+              change(selectedItem, (items) => placeItem(code, items, selectedItem, axis, value))
+            }
+            onOpen={() => open(selectedItem)}
+          />
+        )}
         {preview && preview.pages.some((p) => p.items.length > 0) && (
           <p className="hint preview-hint">
-            Arraste um item da etiqueta para mudar a posição no código. Com um item escolhido, as
-            setas movem 1 ponto (com Shift, 10) e Ctrl+Z desfaz. Clique duas vezes no item para
-            editar o comando no código.
+            Clique num item da etiqueta para trocar o texto, o tamanho ou a posição, ou arraste para
+            mover: o código se atualiza sozinho. Com um item escolhido, as setas movem 1 ponto (com
+            Shift, 10) e Ctrl+Z desfaz. Clique duas vezes para ir ao comando no código.
           </p>
         )}
         {preview && preview.pages.length === 0 && (

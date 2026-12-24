@@ -26,6 +26,7 @@ import { decodeLatin1String } from '../encoding.js';
 import type {
   Anchor,
   CoordRef,
+  FieldRef,
   FontSpec,
   LabelDoc,
   LabelItem,
@@ -176,7 +177,44 @@ export function parsePpla(input: string, opts: ParseOptions): ParseResult {
       );
       // Linha (4 dígitos, cresce para cima) na posição 7 e coluna na 11.
       const perUnit = toDots(1);
+      const kind = items[first]?.kind;
+      const fields: FieldRef[] = [];
+      const lineEnd = at + line.trimEnd().length;
+      if (kind === 'text') {
+        fields.push(
+          { key: 'text', label: 'Texto', start: at + 15, end: lineEnd, type: 'text' },
+          {
+            key: 'width',
+            label: 'Largura (vezes)',
+            start: at + 2,
+            end: at + 3,
+            type: 'multiplier',
+          },
+          {
+            key: 'height',
+            label: 'Altura (vezes)',
+            start: at + 3,
+            end: at + 4,
+            type: 'multiplier',
+          },
+        );
+      } else if (kind === 'linear' || kind === 'matrix') {
+        fields.push({ key: 'text', label: 'Conteúdo', start: at + 15, end: lineEnd, type: 'text' });
+        if (kind === 'linear') {
+          fields.push({
+            key: 'height',
+            label: metric ? 'Altura das barras (0,1 mm)' : 'Altura das barras (0,01 pol.)',
+            start: at + 4,
+            end: at + 7,
+            type: 'number',
+            min: 1,
+            max: 999,
+            digits: 3,
+          });
+        }
+      }
       const source = {
+        fields,
         start: at,
         end: at + line.trimEnd().length,
         coords: [

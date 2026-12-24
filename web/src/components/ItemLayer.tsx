@@ -1,4 +1,5 @@
 import { useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { KIND_LABELS } from '../api';
 import { movedValue, type EditorItem } from '../move';
 
 interface Props {
@@ -25,17 +26,6 @@ interface Drag {
   dx: number;
   dy: number;
 }
-
-const KIND_LABELS: Record<string, string> = {
-  text: 'Texto',
-  box: 'Caixa',
-  ellipse: 'Elipse',
-  diagonal: 'Linha diagonal',
-  line: 'Linha',
-  bitmap: 'Imagem',
-  linear: 'Código de barras',
-  matrix: 'Código 2D',
-};
 
 const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],

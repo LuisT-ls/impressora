@@ -1,6 +1,6 @@
 import type { PreviewItem } from './move';
 
-export type { CoordRef, PreviewItem } from './move';
+export type { CoordRef, FieldRef, PreviewItem } from './move';
 export type CommandLanguage = 'zpl' | 'ppla' | 'pplb';
 /** PDF e imagem chegam prontos e a impressora virtual os desenha como o driver faria. */
 export type Language = CommandLanguage | 'pdf' | 'imagem';
@@ -238,6 +238,18 @@ const mmFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 export function formatSize(widthMm: number, heightMm: number): string {
   return `${mmFormat.format(widthMm)} × ${mmFormat.format(heightMm)} mm`;
 }
+
+/** Nome de cada tipo de item da etiqueta, para a prévia. */
+export const KIND_LABELS: Record<string, string> = {
+  text: 'Texto',
+  box: 'Caixa',
+  ellipse: 'Elipse',
+  diagonal: 'Linha diagonal',
+  line: 'Linha',
+  bitmap: 'Imagem',
+  linear: 'Código de barras',
+  matrix: 'Código 2D',
+};
 
 /** Nome curto da linguagem para listas e legendas: ZPL, PPLA, PPLB. */
 export const LANGUAGE_SHORT: Record<Language, string> = {
