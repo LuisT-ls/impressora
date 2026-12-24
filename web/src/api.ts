@@ -1,3 +1,6 @@
+import type { PreviewItem } from './move';
+
+export type { CoordRef, PreviewItem } from './move';
 export type CommandLanguage = 'zpl' | 'ppla' | 'pplb';
 /** PDF e imagem chegam prontos e a impressora virtual os desenha como o driver faria. */
 export type Language = CommandLanguage | 'pdf' | 'imagem';
@@ -80,7 +83,7 @@ export interface Job {
 export interface RenderPreview {
   language: Language;
   warnings: string[];
-  pages: (JobPage & { png: string })[];
+  pages: (JobPage & { png: string; items: PreviewItem[] })[];
 }
 
 export interface Printer {

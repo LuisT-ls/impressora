@@ -24,6 +24,7 @@ import type {
   Rotation,
   ScanExpectation,
 } from '../model.js';
+import { paramCoords } from '../source.js';
 
 /** Fontes residentes: largura e altura da célula em dots (com espaçamento). */
 const FONTS_203: Record<string, { w: number; h: number }> = {
@@ -87,6 +88,18 @@ const IGNORED = new Set([
   'r',
   'MA',
 ]);
+
+/** Quais parâmetros de cada comando são a posição (x, y) do item. */
+const POSITION_PARAMS: Record<string, ('x' | 'y' | null)[]> = {
+  A: ['x', 'y'],
+  B: ['x', 'y'],
+  b: ['x', 'y'],
+  LO: ['x', 'y'],
+  LE: ['x', 'y'],
+  LW: ['x', 'y'],
+  LS: ['x', 'y', null, 'x', 'y'],
+  X: ['x', 'y', null, 'x', 'y'],
+};
 
 /** Separa parâmetros por vírgula, respeitando aspas e escapes \" e \\. */
 export function splitParams(s: string): string[] {
@@ -193,6 +206,11 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
         }
         items.push({
           kind: 'bitmap',
+          source: {
+            start: i,
+            end: i + header.length,
+            coords: paramCoords(header.slice(2), i + 2, ['x', 'y']),
+          },
           x: Number(xs) + ref.x,
           y: Number(ys) + ref.y,
           width: bytesPerRow * 8,
@@ -210,6 +228,7 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
         continue;
       }
     }
+    const at = i + line.length - line.trimStart().length;
     i = next;
     line = line.trimStart();
     if (!line || line.startsWith(';')) continue;
@@ -219,6 +238,7 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
         line,
       )?.[1] ?? '';
     const p = splitParams(line.slice(cmd.length));
+    const first = items.length;
 
     switch (cmd) {
       case 'N':
@@ -337,6 +357,17 @@ export function parsePplb(input: string, opts: ParseOptions): ParseResult {
       default:
         if (!IGNORED.has(cmd))
           warnings.add(`Comando ${cmd || line.slice(0, 4)} não suportado (ignorado)`);
+    }
+
+    // Guarda onde estão os números de posição, para a prévia poder mover o item.
+    const axes = POSITION_PARAMS[cmd];
+    if (axes && items.length > first) {
+      const source = {
+        start: at,
+        end: at + line.trimEnd().length,
+        coords: paramCoords(line.slice(cmd.length), at + cmd.length, axes),
+      };
+      for (const item of items.slice(first)) item.source = source;
     }
   }
 

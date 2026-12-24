@@ -14,6 +14,7 @@ import { EAN_SCAN, GUARD_BARS, linearSymbol, matrixSymbol } from '../barcode/sym
 import { decodeLatin1String, type Encoding } from '../encoding.js';
 import type {
   Anchor,
+  CoordRef,
   FontSpec,
   LabelDoc,
   LabelItem,
@@ -23,6 +24,7 @@ import type {
   ScanExpectation,
   TextBlock,
 } from '../model.js';
+import { paramCoords } from '../source.js';
 
 /** Fontes de matriz da Zebra (203 dpi): altura e largura da matriz e largura da célula (com espaço). */
 const BITMAP_FONTS: Record<string, { h: number; w: number; cell: number }> = {
@@ -154,6 +156,10 @@ interface Command {
   prefix: '^' | '~';
   name: string;
   params: string;
+  /** Posição do ^ ou ~ no texto, do primeiro parâmetro e do fim do comando. */
+  start: number;
+  paramsStart: number;
+  end: number;
 }
 
 /** Quebra o texto em comandos. O texto está em latin1 (1 caractere = 1 byte). */
@@ -176,7 +182,7 @@ function tokenize(input: string): Command[] {
     // Dados de campo podem conter qualquer coisa até o próximo ^ (ou ~ em comandos ~).
     while (j < input.length && input[j] !== caret && !(input[j] === tilde && name !== 'FD')) j++;
     const params = input.slice(i + 1 + name.length, j);
-    commands.push({ prefix, name, params });
+    commands.push({ prefix, name, params, start: i, paramsStart: i + 1 + name.length, end: j });
     if (name === 'CC' || name === 'CT') {
       const newChar = params.trim()[0];
       if (newChar) {
@@ -330,6 +336,8 @@ interface FieldState {
   data: string | null;
   barcode: Command | null;
   graphic: Command | null;
+  /** Onde o campo começa no código (o ^FO/^FT) e os números da posição. */
+  source: { start: number; coords: CoordRef[] } | null;
 }
 
 export function parseZpl(input: string, opts: ParseOptions): ParseResult {
@@ -364,6 +372,7 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
     data: null,
     barcode: null,
     graphic: null,
+    source: null,
   });
   field = newField();
 
@@ -431,7 +440,8 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
     return fontSpec(name, undefined, undefined);
   };
 
-  const finishField = () => {
+  const finishField = (end: number) => {
+    const first = items.length;
     const { x, y } = position();
     const rotation = field.rotation ?? defaultRotation;
     const reverse = field.reverse !== labelReverse;
@@ -453,6 +463,12 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
         reverse,
         block: field.block ?? undefined,
       });
+    }
+    const source = field.source;
+    if (source) {
+      for (const item of items.slice(first)) {
+        item.source = { start: source.start, end, coords: source.coords };
+      }
     }
     field = newField();
   };
@@ -836,7 +852,7 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
 
     switch (key) {
       case 'XZ':
-        if (field.data !== null || field.barcode || field.graphic) finishField();
+        if (field.data !== null || field.barcode || field.graphic) finishField(cmd.start);
         labels.push(doc);
         inLabel = false;
         break;
@@ -845,9 +861,13 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
         field.x = Math.round(num(p[0], 0));
         field.y = Math.round(num(p[1], 0));
         field.origin = key;
+        field.source = {
+          start: cmd.start,
+          coords: paramCoords(cmd.params, cmd.paramsStart, ['x', 'y']),
+        };
         break;
       case 'FS':
-        finishField();
+        finishField(cmd.paramsStart);
         break;
       case 'FD':
       case 'FV':

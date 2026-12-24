@@ -19,6 +19,8 @@ interface Props {
   tall?: boolean;
   /** Papel em branco até cada borda, em mm; null se a etiqueta saiu em branco. */
   margins?: Sides | null;
+  /** Camada por cima do papel (ex.: itens que podem ser arrastados), com pixels por ponto. */
+  overlay?: (pxPerDot: number) => ReactNode;
 }
 
 const mm = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
@@ -159,6 +161,11 @@ export function LabelView(props: Props) {
             />
           ) : (
             <div className="paper paper-blank" style={{ borderRadius: corner }} />
+          )}
+          {props.overlay && (
+            <div className="paper-overlay" style={{ width: w, height: h }}>
+              {props.overlay(w / props.widthDots)}
+            </div>
           )}
           <div className="ruler-v-cell">
             <Ruler lengthMm={props.heightMm} scale={pxPerMm} vertical />

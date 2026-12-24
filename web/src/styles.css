@@ -751,6 +751,72 @@ input[type='number'] {
   width: 100%;
   height: 100%;
 }
+/* Itens da etiqueta que podem ser escolhidos e arrastados (Editor). */
+.paper-overlay {
+  grid-row: 3;
+  grid-column: 3;
+  position: relative;
+  z-index: 2;
+}
+.item-layer {
+  position: absolute;
+  inset: 0;
+  outline: none;
+}
+.item-box {
+  position: absolute;
+  cursor: grab;
+  border-radius: 1px;
+  touch-action: none;
+}
+.item-box.fixed {
+  cursor: pointer;
+}
+.item-box:hover {
+  outline: 1px dashed var(--accent);
+  outline-offset: 1px;
+}
+.item-box.selected {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 1px;
+  background-color: rgba(110, 156, 247, 0.08);
+}
+.item-box.moved {
+  background-repeat: no-repeat;
+}
+.item-box.dragging {
+  cursor: grabbing;
+  z-index: 1;
+  background-repeat: no-repeat;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+.item-badge {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.code-editor {
+  position: relative;
+}
+.code-highlight {
+  position: absolute;
+  left: 48px;
+  right: 0;
+  background: rgba(110, 156, 247, 0.12);
+  pointer-events: none;
+}
+.code-gutter span.active {
+  color: var(--accent);
+  font-weight: 600;
+}
 .ruler-v-cell {
   grid-row: 3;
   grid-column: 1;
