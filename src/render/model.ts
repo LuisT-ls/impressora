@@ -24,11 +24,35 @@ export interface CoordRef {
   prefix?: string;
 }
 
-/** De onde o item veio no código: o trecho dos comandos e os números de posição. */
+/**
+ * Outro valor do item escrito no código (texto, altura da fonte, tamanho do código...),
+ * para a prévia mostrar e trocar. start/end como em CoordRef.
+ */
+export interface FieldRef {
+  /** Nome curto e estável (text, height, width...). */
+  key: string;
+  /** Nome para o usuário. */
+  label: string;
+  start: number;
+  end: number;
+  /** multiplier = um caractere 1-9 ou A-O (10 a 24), como no PPLA. */
+  type: 'text' | 'number' | 'multiplier';
+  min?: number;
+  max?: number;
+  /** Quantidade fixa de dígitos. */
+  digits?: number;
+  /** Texto a pôr antes do valor quando o parâmetro não existia (ex.: ","). */
+  prefix?: string;
+  /** Como escrever o texto: epl = entre aspas, com \" e \\; zpl = sem ^ e ~. */
+  escape?: 'epl' | 'zpl';
+}
+
+/** De onde o item veio no código: o trecho dos comandos, a posição e os outros valores. */
 export interface ItemSource {
   start: number;
   end: number;
   coords: CoordRef[];
+  fields?: FieldRef[];
 }
 
 /** Como (x, y) se relaciona com o objeto: canto superior esquerdo da área ocupada, ou um ponto âncora. */

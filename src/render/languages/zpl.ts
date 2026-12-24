@@ -15,6 +15,7 @@ import { decodeLatin1String, type Encoding } from '../encoding.js';
 import type {
   Anchor,
   CoordRef,
+  FieldRef,
   FontSpec,
   LabelDoc,
   LabelItem,
@@ -24,7 +25,7 @@ import type {
   ScanExpectation,
   TextBlock,
 } from '../model.js';
-import { paramCoords } from '../source.js';
+import { paramCoords, paramField, paramSpans } from '../source.js';
 
 /** Fontes de matriz da Zebra (203 dpi): altura e largura da matriz e largura da célula (com espaço). */
 const BITMAP_FONTS: Record<string, { h: number; w: number; cell: number }> = {
@@ -338,6 +339,9 @@ interface FieldState {
   graphic: Command | null;
   /** Onde o campo começa no código (o ^FO/^FT) e os números da posição. */
   source: { start: number; coords: CoordRef[] } | null;
+  /** Comandos da fonte (^A) e dos dados (^FD), para a prévia mostrar e trocar os valores. */
+  fontCmd: Command | null;
+  dataCmd: Command | null;
 }
 
 export function parseZpl(input: string, opts: ParseOptions): ParseResult {
@@ -373,6 +377,8 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
     barcode: null,
     graphic: null,
     source: null,
+    fontCmd: null,
+    dataCmd: null,
   });
   field = newField();
 
@@ -466,11 +472,47 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
     }
     const source = field.source;
     if (source) {
+      const fields = fieldRefs();
       for (const item of items.slice(first)) {
-        item.source = { start: source.start, end, coords: source.coords };
+        item.source = { start: source.start, end, coords: source.coords, fields };
       }
     }
     field = newField();
+  };
+
+  /** Valores do campo que a prévia deixa trocar: texto, tamanho da letra, do código, da caixa. */
+  const fieldRefs = (): FieldRef[] => {
+    const fields: (FieldRef | null)[] = [];
+    const { dataCmd, fontCmd, barcode, graphic } = field;
+    if (dataCmd && !graphic) {
+      let end = dataCmd.end;
+      while (end > dataCmd.paramsStart && /[\r\n]/.test(input[end - 1]!)) end--;
+      fields.push({
+        key: 'text',
+        label: barcode ? 'Conteúdo' : 'Texto',
+        start: dataCmd.paramsStart,
+        end,
+        type: 'text',
+        escape: 'zpl',
+      });
+    }
+    const number = (key: string, label: string, max = 32000) =>
+      ({ key, label, type: 'number', min: 1, max }) as const;
+    if (barcode) {
+      const spans = paramSpans(barcode.params, barcode.paramsStart);
+      const size = BARCODE_SIZE[barcode.name];
+      if (size) fields.push(paramField(spans, size.index, number(size.key, size.label, size.max)));
+    } else if (graphic) {
+      const spans = paramSpans(graphic.params, graphic.paramsStart);
+      const sizes = GRAPHIC_SIZES[graphic.name] ?? [];
+      sizes.forEach(([key, label], i) => fields.push(paramField(spans, i, number(key, label))));
+    } else if (fontCmd) {
+      // ^A0N,40,40: o primeiro parâmetro é a fonte com a orientação.
+      const spans = paramSpans(fontCmd.params, fontCmd.paramsStart);
+      fields.push(paramField(spans, 1, number('height', 'Altura da letra')));
+      fields.push(paramField(spans, 2, number('width', 'Largura da letra')));
+    }
+    return fields.filter((f) => f !== null);
   };
 
   const addGraphic = (cmd: Command, x: number, y: number, reverse: boolean) => {
@@ -872,6 +914,7 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
       case 'FD':
       case 'FV':
         field.data = cmd.params;
+        field.dataCmd = cmd;
         break;
       case 'SN':
         field.data = p[0] ?? '';
@@ -917,6 +960,7 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
         const h = rest[1]?.trim() ? num(rest[1], 0) : defaultFont.h;
         const w = rest[2]?.trim() ? num(rest[2], 0) : rest[1]?.trim() ? undefined : defaultFont.w;
         field.font = fontSpec(name === '@' ? '0' : name, h || undefined, w || undefined);
+        field.fontCmd = cmd;
         if (name === '@')
           warnings.add('Fontes carregadas (^A@) são desenhadas com a fonte escalável');
         break;
@@ -1001,6 +1045,47 @@ export function parseZpl(input: string, opts: ParseOptions): ParseResult {
   }
   return { labels, warnings: [...warnings] };
 }
+
+/** Qual parâmetro de cada código de barras é o tamanho que a prévia deixa trocar. */
+const BARCODE_SIZE: Record<string, { index: number; key: string; label: string; max?: number }> = {
+  BC: { index: 1, key: 'height', label: 'Altura das barras' },
+  B3: { index: 2, key: 'height', label: 'Altura das barras' },
+  B2: { index: 1, key: 'height', label: 'Altura das barras' },
+  BE: { index: 1, key: 'height', label: 'Altura das barras' },
+  B8: { index: 1, key: 'height', label: 'Altura das barras' },
+  BU: { index: 1, key: 'height', label: 'Altura das barras' },
+  B9: { index: 1, key: 'height', label: 'Altura das barras' },
+  BA: { index: 1, key: 'height', label: 'Altura das barras' },
+  BK: { index: 2, key: 'height', label: 'Altura das barras' },
+  BQ: { index: 2, key: 'size', label: 'Ampliação (1 a 10)', max: 10 },
+  BX: { index: 1, key: 'size', label: 'Tamanho do módulo' },
+  B7: { index: 1, key: 'height', label: 'Altura de cada linha' },
+  BO: { index: 1, key: 'size', label: 'Ampliação' },
+  B0: { index: 1, key: 'size', label: 'Ampliação' },
+};
+
+/** Parâmetros de tamanho das formas, na ordem em que aparecem. */
+const GRAPHIC_SIZES: Record<string, [string, string][]> = {
+  GB: [
+    ['width', 'Largura'],
+    ['height', 'Altura'],
+    ['thickness', 'Espessura'],
+  ],
+  GC: [
+    ['diameter', 'Diâmetro'],
+    ['thickness', 'Espessura'],
+  ],
+  GE: [
+    ['width', 'Largura'],
+    ['height', 'Altura'],
+    ['thickness', 'Espessura'],
+  ],
+  GD: [
+    ['width', 'Largura'],
+    ['height', 'Altura'],
+    ['thickness', 'Espessura'],
+  ],
+};
 
 function normalizeGraphicName(name: string): string {
   let n = name.trim().toUpperCase();

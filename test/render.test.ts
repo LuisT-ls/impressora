@@ -355,4 +355,30 @@ describe('posição dos itens no código (para mover pela prévia)', () => {
     expect(flipped).toMatchObject({ x: 290, y: 130, width: 100, height: 50 });
     expect(flipped.source.coords[0]!.dotsPerUnit).toBe(-1);
   });
+
+  it('acha o texto e os tamanhos que a prévia deixa trocar', () => {
+    const fieldsOf = (
+      item: {
+        source?: { fields?: { key: string; start: number; end: number; prefix?: string }[] };
+      },
+      code: string,
+    ) => item.source!.fields!.map((f) => `${f.key}=${code.slice(f.start, f.end)}${f.prefix ?? ''}`);
+
+    const zpl = '^XA^FO1,2^A0N,40^FDOlá^FS^FO5,5^GB100,50,3^FS^FO9,9^BQN,2,5^FDQA,x^FS^XZ';
+    const [text, box, qr] = parseZpl(zpl, opts).labels[0]!.items;
+    expect(fieldsOf(text!, zpl)).toEqual(['text=Olá', 'height=40', 'width=,']);
+    expect(fieldsOf(box!, zpl)).toEqual(['width=100', 'height=50', 'thickness=3']);
+    expect(fieldsOf(qr!, zpl)).toEqual(['text=QA,x', 'size=5']);
+
+    const pplb = 'N\nA30,60,0,2,1,1,N,"diz \\"oi\\""\nB30,100,0,1,2,6,80,B,"123"\nP1';
+    const [a, b] = parsePplb(pplb, opts).labels[0]!.items;
+    expect(fieldsOf(a!, pplb)).toEqual(['text=diz \\"oi\\"', 'font=2', 'width=1', 'height=1']);
+    expect(a!.source!.fields![0]!.escape).toBe('epl');
+    expect(fieldsOf(b!, pplb)).toEqual(['text=123', 'height=80', 'narrow=2']);
+
+    const ppla = '\u0002L\nD11\n1911A1001500020Rótulo\n1E1104000020020123456789012\nE';
+    const [t, bar] = parsePpla(ppla, opts).labels[0]!.items;
+    expect(fieldsOf(t!, ppla)).toEqual(['text=Rótulo', 'width=1', 'height=1']);
+    expect(fieldsOf(bar!, ppla)).toEqual(['text=123456789012', 'height=040']);
+  });
 });

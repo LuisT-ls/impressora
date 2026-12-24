@@ -44,9 +44,10 @@ O que dá para fazer na tela:
   (outra linguagem, resolução ou tamanho de etiqueta).
 - **Imprimir de verdade:** manda a etiqueta para uma impressora real instalada no computador
   (por exemplo, uma Argox), para comparar a tela com o papel.
-- **Editor:** escreva ou cole o código de uma etiqueta e veja o resultado na hora. Arraste
-  um texto, código de barras ou caixa na prévia para mudar a posição, e o código se atualiza
-  sozinho (setas movem 1 ponto; clique duas vezes no item para ir ao comando no código).
+- **Editor:** escreva ou cole o código de uma etiqueta e veja o resultado na hora. Clique num
+  item da prévia para trocar o texto, o tamanho ou a posição, ou arraste o item para movê-lo;
+  o código se atualiza sozinho (setas movem 1 ponto; clique duas vezes no item para ir ao
+  comando no código).
 
 ## Mais guias
 
